@@ -2254,7 +2254,6 @@ function drawArena(ctx, width, height) {
   g.addColorStop(1, "#0d1918");
 
   const invMin = 1 / Math.min(a.rx, a.ry);
-  const rimSpan = block * invMin;
   const mistSpan = (block * mistBlocks) * invMin;
   const shadow = {
     cx: a.cx + 190,
@@ -2292,12 +2291,6 @@ function drawArena(ctx, width, height) {
         const sdy = (cy - shadow.cy) / shadow.ry;
         if (sdx * sdx + sdy * sdy <= 1) {
           ctx.fillStyle = "rgba(3, 4, 10, 0.72)";
-          ctx.fillRect(x, y, block, block);
-        }
-
-        // Pixelated purple rim that blends into the mist.
-        if (d > 1 - rimSpan) {
-          ctx.fillStyle = "rgba(150, 95, 235, 0.72)";
           ctx.fillRect(x, y, block, block);
         }
       } else if (d <= 1 + mistSpan) {
