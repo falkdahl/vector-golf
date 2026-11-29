@@ -4,6 +4,14 @@ export const COURSES_KEY = "golfVectorField.courses.v1";
 export const DAILY_COURSE_KEY = "golfVectorField.daily.v1";
 export const DAILY_COURSE_NAME = "The Daily Mulligan";
 export const DAILY_COURSE_HOLE_COUNT = 9;
+// The Daily Mulligan uses a fixed per-hole difficulty schedule instead of the
+// normal 9-hole progression: 3x medium, 1x hard, 3x medium, 2x hard.
+export const DAILY_DIFFICULTY_PATTERN = Object.freeze([
+  "medium", "medium", "medium",
+  "hard",
+  "medium", "medium", "medium",
+  "hard", "hard"
+]);
 // Verified easy-ish seed for the 6- and 9-hole stages:
 // 6-hole scores [0,0,4,4,0,4], 9-hole scores [0,4,4,0,4,4,4,0,5].
 // Used only when a brand-new campaign has no seed yet; explicit refreshes and
@@ -293,7 +301,7 @@ export function generateCourse(holeCount = 18, seed = Date.now(), options = {}) 
     prevLevelsCopy = JSON.parse(JSON.stringify(LEVELS));
     prevLevelCopy = JSON.parse(JSON.stringify(LEVEL));
   } catch {}
-  const holes = generateLevels(seed, holeCount);
+  const holes = generateLevels(seed, holeCount, options);
   // Deep clone holes to avoid reference sharing with global LEVELS
   const holesCopy = JSON.parse(JSON.stringify(holes));
   // Restore global LEVELS / LEVEL to not pollute active course (prevents 3-hole win from becoming 6-hole LEVELS)
@@ -333,7 +341,7 @@ export function dailyCourseIdForDate(dateKey = getDailyDateKey()) {
 
 export function generateDailyCourse(dateKey = getDailyDateKey()) {
   const seed = deriveCourseSeed(`daily-mulligan:${dateKey}`, DAILY_COURSE_HOLE_COUNT);
-  const base = generateCourse(DAILY_COURSE_HOLE_COUNT, seed);
+  const base = generateCourse(DAILY_COURSE_HOLE_COUNT, seed, { difficulties: DAILY_DIFFICULTY_PATTERN });
   return {
     ...base,
     id: dailyCourseIdForDate(dateKey),
@@ -352,7 +360,7 @@ export function loadDailyCourse() {
     const raw = localStorage.getItem(DAILY_COURSE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw);
-    if (!d || d.version !== 1 || !d.course) return null;
+    if (!d || d.version !== 2 || !d.course) return null;
     const c = d.course;
     if (c.daily !== true || typeof c.dailyDate !== "string") return null;
     validateCourse(c);
@@ -366,7 +374,7 @@ export function loadDailyCourse() {
 export function saveDailyCourse(course) {
   if (!course || course.daily !== true) return false;
   try {
-    localStorage.setItem(DAILY_COURSE_KEY, JSON.stringify({ version: 1, course }));
+    localStorage.setItem(DAILY_COURSE_KEY, JSON.stringify({ version: 2, course }));
     return true;
   } catch {
     return false;

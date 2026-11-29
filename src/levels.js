@@ -292,6 +292,12 @@ function _generateLevelsInternal(seed = 42, count = 18, options = {}) {
   } else if (options && typeof options === 'object' && options.difficulty && ['easy','medium','hard'].includes(options.difficulty)) {
     difficulty = options.difficulty;
   }
+  // Optional explicit per-hole difficulty pattern, e.g. ['medium','hard',...].
+  // When provided it overrides the default count-based progression.
+  let difficulties = null;
+  if (options && typeof options === 'object' && Array.isArray(options.difficulties)) {
+    difficulties = options.difficulties;
+  }
   // Validate count
   if (![3,6,9,18].includes(count)) count = 18;
   // For 3-hole courses with difficulty, ensure difficulty is respected (already extracted)
@@ -299,7 +305,8 @@ function _generateLevelsInternal(seed = 42, count = 18, options = {}) {
   const levels = [];
   for (let i = 0; i < count; i++) {
     const levelNum = i + 1;
-    const tier = getTierForHole(levelNum, count, difficulty);
+    const override = difficulties && ['easy','medium','hard'].includes(difficulties[i]) ? difficulties[i] : null;
+    const tier = override || getTierForHole(levelNum, count, difficulty);
     // Tee left / Hole right with random height
     const teeX = Math.floor(rand() * 100) + 40;
     const teeY = Math.floor(rand() * (LOGICAL_H - 160)) + 80;

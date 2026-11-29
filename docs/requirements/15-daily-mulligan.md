@@ -14,9 +14,9 @@
 
 ## 2. Daily course identity & generation
 
-- Separate storage key `DAILY_COURSE_KEY="golfVectorField.daily.v1"`: `{version:1, course}`. Never stored in `COURSES_KEY` and never added to `STAGES`.
+- Separate storage key `DAILY_COURSE_KEY="golfVectorField.daily.v1"`: `{version:2, course}`. Never stored in `COURSES_KEY` and never added to `STAGES`.
 - Date key is the local calendar date `YYYY-MM-DD`. Course id is `daily-<date>`; name is exactly `The Daily Mulligan`; `holeCount:9`; `daily:true`; `dailyDate:<date>`.
-- Seed is deterministic from the date: `deriveCourseSeed("daily-mulligan:<date>", 9)`. Holes use the normal 9-hole generator, so the same date produces identical holes and the next local date produces a fresh course.
+- Seed is deterministic from the date: `deriveCourseSeed("daily-mulligan:<date>", 9)`. Holes use the normal 9-hole generator, but with a fixed per-hole difficulty schedule instead of the standard 9-hole progression: 3x medium, 1x hard, 3x medium, 2x hard (`DAILY_DIFFICULTY_PATTERN`). The same date produces identical holes and the next local date produces a fresh course.
 - On init/menu render, if the boss is defeated: load the stored daily course; if it is missing or its `dailyDate` is not today, generate and save a new one. If the boss is not defeated, no daily course is loaded.
 - A full campaign reseed also clears the in-memory daily course and the boss flag.
 
@@ -39,6 +39,6 @@
 
 ## File paths
 
-- `src/courses.js:1` (`DAILY_COURSE_KEY`, `DAILY_COURSE_NAME`, `getDailyDateKey`, `dailyCourseIdForDate`, `generateDailyCourse`, `loadDailyCourse`, `saveDailyCourse`, `getOrCreateDailyCourse`)
+- `src/courses.js:1` (`DAILY_COURSE_KEY`, `DAILY_COURSE_NAME`, `DAILY_COURSE_HOLE_COUNT`, `DAILY_DIFFICULTY_PATTERN`, `getDailyDateKey`, `dailyCourseIdForDate`, `generateDailyCourse`, `loadDailyCourse`, `saveDailyCourse`, `getOrCreateDailyCourse`)
 - `src/main.js:1` (`BOSS_DEFEATED_KEY`, `isBossDefeated`, `ensureDailyCourse`, `markBossDefeated`, daily row in `renderCourseList`, daily record in `maybeUpdateHighScore`, bridge `onBossDefeated`)
 - `src/boss.js:1` (`startBossDeath` calls the bridge `onBossDefeated`)
