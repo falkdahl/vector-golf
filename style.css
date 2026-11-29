@@ -44,6 +44,15 @@ body {
   flex-shrink: 0;
   overflow: hidden;
   background: #2E2E2E;
+  /* Centered 16:9 "contain" box dimensions, shared with the in-game chrome so
+     the HUD / hamburger / retry can be anchored to the canvas instead of the
+     letterboxed container. */
+  --canvas-w: min(100vw, calc(100vh * 16 / 9));
+  --canvas-h: min(100vh, calc(100vw * 9 / 16));
+  --canvas-w: min(100dvw, calc(100dvh * 16 / 9));
+  --canvas-h: min(100dvh, calc(100dvw * 9 / 16));
+  --canvas-x: max(0px, calc((100dvw - var(--canvas-w)) / 2));
+  --canvas-y: max(0px, calc((100dvh - var(--canvas-h)) / 2));
 }
 
 #game-container canvas {
@@ -2438,6 +2447,8 @@ body {
   background: #2E2E2E;
 }
 #game-container:fullscreen::backdrop { background: #2E2E2E; }
+/* Non-mobile: slightly lighter OB grey behind the centered canvas. */
+#game-container:not(.mobile-mode) { background: #383838; }
 #mobile-menu-button,
 #mobile-reset-button,
 #mobile-fullscreen-button {
@@ -2468,6 +2479,27 @@ body {
 }
 #mobile-menu-button { left: 12px; }
 #mobile-reset-button { left: 64px; }
+/* Non-mobile: anchor the in-game HUD and corner buttons to the centered 16:9
+   canvas box so they overlay the canvas rather than the letterbox area. On
+   mobile the existing full-viewport / safe-area layout is kept. */
+#game-container:not(.mobile-mode) #hud {
+  top: var(--canvas-y);
+  left: var(--canvas-x);
+  right: var(--canvas-x);
+}
+#game-container:not(.mobile-mode) #mobile-menu-button {
+  top: calc(var(--canvas-y) + 36px);
+  left: calc(var(--canvas-x) + 12px);
+}
+#game-container:not(.mobile-mode) #mobile-reset-button {
+  top: calc(var(--canvas-y) + 36px);
+  left: calc(var(--canvas-x) + 64px);
+}
+#game-container:not(.mobile-mode) #cutscene-skip-button,
+#game-container:not(.mobile-mode) #banter-skip-button {
+  top: calc(var(--canvas-y) + 12px);
+  right: calc(var(--canvas-x) + 24px);
+}
 /* 12-mobile perf: no backdrop blur on phones (compositor cost); flat fill instead. */
 #game-container.mobile-mode #golfbag-container,
 #game-container.mobile-mode #journal-container {
