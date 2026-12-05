@@ -2397,6 +2397,12 @@ body {
   bottom: calc(var(--canvas-y) + 12px);
   left: calc(var(--canvas-x) + 12px);
 }
+#game-container:not(.mobile-mode) #golfbag-wrapper {
+  clip-path: inset(-12px);
+}
+#game-container:not(.mobile-mode) #journal-wrapper {
+  clip-path: inset(-12px);
+}
 #game-container:not(.mobile-mode) #journal-panel {
   bottom: calc(var(--canvas-y) + 100px);
   left: calc(var(--canvas-x) + 12px);
