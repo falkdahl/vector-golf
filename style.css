@@ -2413,7 +2413,7 @@ body {
 #game-container:not(.mobile-mode) #cutscene-title-overlay,
 #game-container:not(.mobile-mode) #cutscene-fade-overlay,
 #game-container:not(.mobile-mode) #cutscene-overlay {
-  inset: var(--canvas-y) var(--canvas-x);
+  inset: calc(var(--canvas-y) - 1px) calc(var(--canvas-x) - 1px);
 }
 #game-container:not(.mobile-mode) #cutscene-skip-button,
 #game-container:not(.mobile-mode) #banter-skip-button {
