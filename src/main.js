@@ -2,7 +2,6 @@ import { LEVEL, LEVELS, generateLevels } from "./levels.js";
 import { createField, getWindAt, WIND_STRENGTH, field, cols, rows, cellW, cellH, MODIFIER_RADIUS, modifiers as fieldModifiers, setModifiers, setPowerCellCount as setFieldPowerCellCount, getPowerCellCount as getFieldPowerCellCount, BASE_STRENGTH } from "./vectorField.js";
 import { ball, createBall, launchBall, resetBall as physicsResetBall, updateBall, BALL_RADIUS, BOUNCE_DAMPING, isBallAirborne, isBallOverTree, isBallOverTreasure, TREE_CLEAR_Z, TREASURE_CLEAR_Z, drawnBallCircle } from "./physics.js";
 import { checkGroundTreeCollision, checkGroundTreasureHit, isOutOfBounds, checkWaterCollision, checkTerrainCollision, collectTreasure } from "./obstacles.js";
-import { terrainZoneAt } from "./terrain.js";
 import { initInput, updateInput, getAimAngle, setAimAngle, charge, charging, resetCharge, keys, touchAimStart, touchAimEnd, touchChargeStart, touchChargeEnd } from "./input.js";
 import {
   drawObstacles,
@@ -7360,9 +7359,8 @@ function placeModifier(x, y) {
     const snap = findSnapTarget(x, y, null);
     if (snap && snap.mod) { px = snap.mod.x; py = snap.mod.y; }
   } catch { }
-  // Out of bounds (canvas edge or OB terrain) is never placeable: no-op that
-  // consumes nothing and keeps the item armed (click-placement retries
-  // elsewhere; bag-drop callers disarm after the attempt).
+  // Keep the placement center inside the logical canvas; terrain zones do not
+  // restrict modifier placement.
   if (isPlacementOutOfBounds(px, py)) return false;
   // Tactical: item is removed from bag when placed (slot empties)
   golfbag[selectedBagIndex] = null;
@@ -7375,15 +7373,11 @@ function placeModifier(x, y) {
   saveProgress();
   return true;
 }
-// Armed placement bounds: outside the logical canvas or inside OB terrain
-// (gray out-of-bounds zone) can never take a new modifier. Snap targets were
-// legally placed, so only the final (possibly snapped) center is checked.
+// Placement is allowed over every terrain zone, including the gray OB area.
+// Only reject invalid coordinates or centers outside the logical canvas.
 function isPlacementOutOfBounds(x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
   if (x < 0 || y < 0 || x > LOGICAL_W || y > LOGICAL_H) return true;
-  try {
-    if (level && level.terrain && terrainZoneAt(x, y, level) === 'ob') return true;
-  } catch { }
   return false;
 }
 
@@ -8437,9 +8431,8 @@ function render() {
   if (!rewardMenuVisible && !coinSummaryVisible && !courseClearedVisible && !_cutActive && !_banterActive && !pendingHoleAdvance) {
     drawAim(ctx, ball, getAimAngle(), charge, gameState);
   }
-  // Preview circle follows mouse when selecting modifier before shooting
-  // REQ-020: only show preview if supply allows placement; REQ-021/023: not during reward menu.
-  // Out-of-bounds centers (canvas edge / OB terrain) show the blocked preview.
+  // Preview circle follows mouse when selecting modifier before shooting.
+  // Terrain zones, including OB, do not restrict placement.
   let oobPreview = false;
   try { oobPreview = !!(mousePos && selectedModifier && isPlacementOutOfBounds(mousePos.x, mousePos.y)); } catch { }
   if (!rewardMenuVisible && !coinSummaryVisible && !courseClearedVisible && !_cutActive && !_banterActive && !pendingHoleAdvance && (gameState === "AIMING" || gameState === "CHARGING") && mousePos && selectedModifier && canPlace(selectedModifier) && !oobPreview) {

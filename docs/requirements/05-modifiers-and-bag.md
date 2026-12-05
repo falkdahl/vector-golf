@@ -40,7 +40,7 @@
 
 ## 6. Placement, stacking, drag & drop
 
-- Preview (armed + `AIMING`/`CHARGING`): dashed `50%` effective radius in type color at `mousePos`; live wind arrows as-if-placed (liquifier shows none); OOB hover (outside canvas or `terrainZoneAt==='ob'`) shows red preview + `out of bounds`, click is a no-op (stays armed), bag-drop there disarms back to slot. Click/drag-drop on canvas places via `placeModifier` (OOB-checked after snap): item leaves its bag slot, `modifiers.push`, `selectedModifier=null`, `syncDerivedFromBag()+syncModifiersToField()+updateHotbarUI()+saveProgress()`. Blocked while `FLYING`/menus.
+- Preview (armed + `AIMING`/`CHARGING`): dashed `50%` effective radius in type color at `mousePos`; live wind arrows as-if-placed (liquifier shows none). Modifiers may be placed anywhere on the logical canvas, including out-of-bounds terrain; only coordinates outside the canvas are invalid. Click/drag-drop on canvas places via `placeModifier` (canvas-bound checked after snap): item leaves its bag slot, `modifiers.push`, `selectedModifier=null`, `syncDerivedFromBag()+syncModifiersToField()+updateHotbarUI()+saveProgress()`. Blocked while `FLYING`/menus.
 - Drag placed: `mousedown` on circle (when nothing armed) + move + `mouseup` updates `x,y` with grab offset preserved; no supply change. Bag→level drag (>6px) arms the item (preview follows, even over hotbar); release on canvas places, on another spatial slot moves/swaps, elsewhere deselects. Level→bag drag release over a spatial slot swaps/picks up (`drop slot first`, then lowest index); leftovers split.
 - Stacking: candidate center inside another modifier snaps to its exact center (`STACK_SNAP_EPS=2px`); EM-pull line (cyan glow + white zigzag + pulses + rings) while in snap; commits only on release (grab-time membership snapshot). Stacked edge = segmented multicolor arcs; no `xN`. Right-click/`Delete`/`Backspace` on a stack splits (`splitStackAtIndex`: anchor stays, others pop out along their arc midpoints `1.3R`, up to `1.9R` if crowded); lone pickup returns to an empty spatial slot (`supply` derived `++`), or toasts `Golfbag is already full` and stays when full (pickup never enters discard mode — that is reward-only).
 - Reward-discard mode only: claiming a spatial while all 3 spatial slots are full sets `pendingRewardType`, keeps the menu open (`Bag full — destroy one to take X`), highlights occupied spatial slots `.discard-target`, offers `Skip (take nothing) [Esc]`; clicking/hotkey `1–3` destroys that slot then grants. Passives never trigger bag-full (stackable).
@@ -50,7 +50,7 @@
 - [ ] 3 spatial slots always visible with icons/hotkeys `1–3`; 3 passive slots stackable with `xN`, no hotkeys, not placeable; toggles resize/restrength retroactively and persist.
 - [ ] Diminishing multipliers: 1 FE/PC → `1.20` (`64.8` radius / `6.0` base); 2 → `1.35` (`72.9`/`6.75`); off → base values.
 - [ ] Place removes from bag; pickup refunds or toasts when full; win clears board without refund; free launch consumes one charge, no counted attempt; auto-arm at `≤1`.
-- [ ] Snap/stacking/split, drag both directions, OOB guard, EM line, enter-flash, no center icons on field.
+- [ ] Snap/stacking/split, drag both directions, logical-canvas placement guard, EM line, enter-flash, no center icons on field.
 
 ## File paths
 
