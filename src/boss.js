@@ -1542,6 +1542,7 @@ const ENDING_CREDITS_LINES = [
   "Muse Spark 1.2",
   "Muse Spark 1.3",
   "DeepSeek V4.1 Flash Free",
+  "GPT-6 Luna",
   "(No AIs were harmed in the making of this game, though several hallucinated)",
   "",
   "*Graphics*",
