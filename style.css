@@ -2342,7 +2342,7 @@ body {
 }
 #game-container:fullscreen::backdrop { background: #2E2E2E; }
 /* Non-mobile: slightly lighter OB grey behind the centered canvas. */
-#game-container:not(.mobile-mode) { background: #383838; }
+#game-container:not(.mobile-mode) { background: #000000; }
 #mobile-menu-button,
 #mobile-reset-button,
 #mobile-fullscreen-button {
