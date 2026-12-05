@@ -1,4 +1,5 @@
 import { generateLevels, generateTutorialLevels, LEVELS, LEVEL } from "./levels.js";
+import { getSaveSlotStorageKey, getActiveSaveSlot, clearSaveSlotStorage } from "./saveSlots.js";
 
 export const COURSES_KEY = "golfVectorField.courses.v1";
 export const DAILY_COURSE_KEY = "golfVectorField.daily.v1";
@@ -357,7 +358,7 @@ export function generateDailyCourse(dateKey = getDailyDateKey()) {
 
 export function loadDailyCourse() {
   try {
-    const raw = localStorage.getItem(DAILY_COURSE_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(DAILY_COURSE_KEY));
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.version !== 2 || !d.course) return null;
@@ -374,7 +375,7 @@ export function loadDailyCourse() {
 export function saveDailyCourse(course) {
   if (!course || course.daily !== true) return false;
   try {
-    localStorage.setItem(DAILY_COURSE_KEY, JSON.stringify({ version: 2, course }));
+    localStorage.setItem(getSaveSlotStorageKey(DAILY_COURSE_KEY), JSON.stringify({ version: 2, course }));
     return true;
   } catch {
     return false;
@@ -473,7 +474,7 @@ let _coursesCacheRaw = null;
 
 export function loadCourses() {
   try {
-    const raw = localStorage.getItem(COURSES_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY));
     // Serve from in-memory cache if storage unchanged (avoids re-parse + re-generation lag on every menu open)
     if (_coursesCache && raw && raw === _coursesCacheRaw) {
       return _coursesCache;
@@ -549,7 +550,7 @@ export function loadCourses() {
     if (staged.length !== valid.length || staged.some((c,i) => c.id !== valid[i]?.id) || namesChanged || defaultNamesChanged || d.campaignSeed === undefined) {
       try { saveCourses(staged, campaignSeed); } catch {}
       _coursesCache = staged;
-      _coursesCacheRaw = localStorage.getItem(COURSES_KEY);
+      _coursesCacheRaw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY));
       return staged;
     }
     _coursesCache = staged;
@@ -560,7 +561,7 @@ export function loadCourses() {
     const def = generateCampaignCourse(3, campaignSeed, { difficulty: 'easy' });
     try { saveCourses([def], campaignSeed); } catch {}
     _coursesCache = [def];
-    try { _coursesCacheRaw = localStorage.getItem(COURSES_KEY); } catch {}
+    try { _coursesCacheRaw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY)); } catch {}
     return [def];
   }
 }
@@ -627,14 +628,15 @@ export function saveCourses(courses, campaignSeedOverride) {
   try { applyDefaultCourseNames(courses, cs); } catch {}
   // Ensure course names within campaign are unique
   try { ensureUniqueCourseNames(courses, cs); } catch {}
-  localStorage.setItem(COURSES_KEY, JSON.stringify({ version: 1, campaignSeed: cs, courses }));
+  localStorage.setItem(getSaveSlotStorageKey(COURSES_KEY), JSON.stringify({ version: 1, campaignSeed: cs, courses }));
   _coursesCache = courses;
-  try { _coursesCacheRaw = localStorage.getItem(COURSES_KEY); } catch {}
+  try { _coursesCacheRaw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY)); } catch {}
 }
 
 export function regenerateCampaign(newSeed) {
-  // Requirement: Generating a new seed shall remove all state from local storage (including progression, loadout, high score, progress, courses)
-  try { localStorage.clear(); } catch {}
+  // Regenerate only the active profile; other save slots and audio prefs persist.
+  const activeSlot = getActiveSaveSlot();
+  if (activeSlot !== null) clearSaveSlotStorage(activeSlot);
   try { _coursesCache = null; _coursesCacheRaw = null; } catch {}
   const cs = String(newSeed !== undefined && newSeed !== null && String(newSeed).trim() !== '' ? String(newSeed).trim() : generateCampaignSeed());
   campaignSeed = cs;
@@ -642,7 +644,7 @@ export function regenerateCampaign(newSeed) {
   // Only 3 unlocked initially per requirement
   saveCourses(coursesNew, cs);
   _coursesCache = coursesNew;
-  try { _coursesCacheRaw = localStorage.getItem(COURSES_KEY); } catch {}
+  try { _coursesCacheRaw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY)); } catch {}
   return { campaignSeed: cs, courses: coursesNew };
 }
 

@@ -98,12 +98,13 @@ if (typeof window !== 'undefined') {
   } catch { }
 }
 import { getFieldComponents, getSourcePositions, getSinkPositions, getVortexPositions, getDoubletPositions, SOFTENING_A } from "./vectorField.js";
-import { COURSES_KEY, STAGES, generateCampaignCourse, loadCourses as loadCoursesFromStorage, saveCourses as saveCoursesToStorage, exportCourse, importCourse, validateCourse, isStageUnlocked, getUnlockedStages, ensureNextStageUnlocked, getCampaignSeed, setCampaignSeed, generateCampaignSeed, deriveCourseSeed, regenerateCampaign, applyManualSeed, invalidateCoursesCache, DAILY_COURSE_NAME, getDailyDateKey, getOrCreateDailyCourse, saveDailyCourse as saveDailyCourseToStorage } from "./courses.js";
+import { COURSES_KEY, STAGES, generateCampaignCourse, loadCourses as loadCoursesFromStorage, saveCourses as saveCoursesToStorage, exportCourse, importCourse, validateCourse, isStageUnlocked, getUnlockedStages, ensureNextStageUnlocked, getCampaignSeed, setCampaignSeed, deriveCourseSeed, DAILY_COURSE_NAME, getDailyDateKey, getOrCreateDailyCourse, saveDailyCourse as saveDailyCourseToStorage } from "./courses.js";
 import { PROGRESSION_KEY, LOADOUT_KEY, COINS_PER_HOLE, COINS_PER_ATTEMPT, COURSE_COMPLETE_BONUS, SHOP_PRICE_SPATIAL, SHOP_PRICE_PASSIVE, MAX_LOADOUT_SLOTS, SHOP_INITIAL_STOCK, LOADOUT_SLOT_COSTS, DEFAULT_UNLOCKED_SLOTS, costFor, getProgression, getCoins, getPersonalSupply, getPersonalSupplyCount, getShopStock, getShopStockCount, addShopStock, purchase as progressionPurchase, addCoins, saveProgression, loadProgression, clearProgression, getLastLoadout, setLastLoadout, clearLastLoadout, hasLastLoadout, getUnlockedLoadoutSlots as getProgressionUnlockedSlots, getNextLoadoutSlotCost, canUnlockNextLoadoutSlot, unlockNextLoadoutSlot, setUnlockedLoadoutSlots, getRunsStarted, incrementRunsStarted } from "./progression.js";
 import { playCutscene as cutscenePlay, loadCutscene as cutsceneLoad, validateCutscene as cutsceneValidate, isCutsceneActive as cutsceneIsActive, getActiveCutsceneId as cutsceneGetId, updateCutscene as cutsceneUpdate, renderCutscene as cutsceneRender, handleCutsceneInput as cutsceneHandleInput, skipCutscene as cutsceneSkip, preloadCutscene as cutscenePreload, hasSeenCutscene as cutsceneHasSeen, markCutsceneSeen as cutsceneMarkSeen, CUTSCENE_SEEN_KEY as cutsceneSeenKey } from "./cutscene.js";
 import { isBanterActive as banterIsActive, playRunStartBanter as banterPlayRunStart, updateBanter as banterUpdate, handleBanterInput as banterHandleInput, preloadBanterFile as banterPreload, skipBanter as banterSkip, playBanter as banterPlay, loadBanterFile as banterLoadFile } from "./banter.js";
 import { playLaunch as audioLaunch, playWater as audioWater, playHoleWin as audioHoleWin, playModifierActivated as audioModifier, playPointsCount as audioPointsCount, playNewRecord as audioNewRecord, setWindActive as audioSetWind, playChest as audioChest, playReward as audioReward, playOB as audioOB, playUIClick as audioUIClick, setMusicActive as audioSetMusic, setMenuMusicActive as audioSetMenuMusic, isMusicEnabled as audioIsMusicEnabled, setMusicEnabled as audioSetMusicEnabled, isSfxEnabled as audioIsSfxEnabled, setSfxEnabled as audioSetSfxEnabled } from "./audio.js";
 import { preloadMenuCritical as preloadMenuCriticalAssets, preloadMenuIdle as preloadMenuIdleAssets, preloadForCutscene as preloadCutsceneAssets, preloadForLevel as preloadLevelAssets } from "./preload.js";
+import { setActiveSaveSlot, getActiveSaveSlot, getSaveSlotStorageKey, clearSaveSlotStorage } from "./saveSlots.js";
 
 const LOGICAL_W = 1280;
 const LOGICAL_H = 720;
@@ -187,6 +188,8 @@ function awaitLoadingPaint() {
 // that unlocks WebAudio, so menu music reliably starts. Blocks all game
 // input until dismissed (overlay covers pointer; key handlers check the flag).
 let bootGateVisible = true;
+let saveSlotPickerVisible = false;
+let pendingDeleteSaveSlot = null;
 function isBootGateVisible() { return !!bootGateVisible; }
 function continueFromBootGate() {
   if (!bootGateVisible) return;
@@ -199,9 +202,142 @@ function continueFromBootGate() {
   // gate click itself also trips the audio.js gesture listeners; this makes
   // the menu theme start deterministically on continue.
   try { audioUIClick(); } catch { }
+  migrateLegacySaveToSlotOne();
+  saveSlotPickerVisible = true;
+  mainMenuVisible = true;
+  try { renderSaveSlotChoices(); } catch (e) { console.warn("save slot list failed", e); }
+  try { syncMainMenu(); } catch { }
   // Re-evaluate mobile chrome now that the boot gate is gone (the main-menu
   // fullscreen button is gated on the gate, so it must appear immediately).
   try { syncMobileUI(); } catch { }
+}
+const LEGACY_SAVE_KEYS = [
+  "golfVectorField.progress.v1",
+  "golfVectorField.courses.v1",
+  "golfVectorField.daily.v1",
+  "golfVectorField.progression.v1",
+  "golfVectorField.loadout.v1",
+  "golfVectorField.journal.v1",
+  "golfVectorField.highScore.v1",
+  "golfVectorField.boss.v1",
+  "golfVectorField.cutscenes.seen.v1",
+  "golfVectorField.banter.v1"
+];
+function migrateLegacySaveToSlotOne() {
+  try {
+    for (const key of LEGACY_SAVE_KEYS) {
+      const oldValue = localStorage.getItem(key);
+      if (oldValue !== null && localStorage.getItem(getSaveSlotStorageKey(key, 1)) === null) {
+        localStorage.setItem(getSaveSlotStorageKey(key, 1), oldValue);
+      }
+    }
+  } catch (e) {
+    console.warn("legacy save migration failed", e);
+  }
+}
+function saveSlotHasData(slot) {
+  const prefix = `golfVectorField.saveSlot${slot}.`;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) return true;
+    }
+  } catch (e) {
+    console.warn("save slot lookup failed", e);
+  }
+  return false;
+}
+function readSaveSlotCourses(slot) {
+  try {
+    const raw = localStorage.getItem(getSaveSlotStorageKey(COURSES_KEY, slot));
+    const data = raw ? JSON.parse(raw) : null;
+    return data && data.version === 1 && Array.isArray(data.courses) ? data.courses : [];
+  } catch (e) {
+    console.warn(`could not read save slot ${slot} courses`, e);
+    return [];
+  }
+}
+function renderSaveSlotChoices() {
+  const list = document.getElementById("save-slot-list");
+  if (!list) return;
+  list.replaceChildren();
+  for (let slot = 1; slot <= 3; slot++) {
+    const hasData = saveSlotHasData(slot);
+    const coursesForSlot = readSaveSlotCourses(slot);
+    const slotCard = document.createElement("section");
+    slotCard.className = "save-slot-card";
+    const choose = document.createElement("button");
+    choose.className = "save-slot-select";
+    const heading = document.createElement("span");
+    heading.className = "save-slot-heading";
+    heading.textContent = `Save Slot ${slot}`;
+    const summary = document.createElement("span");
+    summary.className = "save-slot-summary";
+    if (!hasData) {
+      summary.textContent = "New Game";
+    } else {
+      const cleared = coursesForSlot
+        .filter((course) => course && STAGES.includes(course.holeCount) && course.bestTotal !== null &&
+          course.bestTotal !== undefined && Number.isFinite(Number(course.bestTotal)))
+        .sort((a, b) => STAGES.indexOf(a.holeCount) - STAGES.indexOf(b.holeCount));
+      if (cleared.length) {
+        summary.classList.add("save-slot-scores");
+        for (const course of cleared) {
+          const score = document.createElement("span");
+          score.className = "save-slot-score";
+          const courseName = course.name || `${course.holeCount} holes`;
+          score.textContent = `${courseName}: ${Math.floor(Number(course.bestTotal))}`;
+          summary.appendChild(score);
+        }
+      } else {
+        summary.textContent = "No courses cleared";
+      }
+    }
+    choose.append(heading, summary);
+    choose.addEventListener("click", () => launchSaveSlot(slot));
+    slotCard.appendChild(choose);
+    if (hasData) {
+      const remove = document.createElement("button");
+      remove.className = "save-slot-delete";
+      remove.type = "button";
+      remove.textContent = "🗑️";
+      remove.title = "Delete Save";
+      remove.setAttribute("aria-label", `Delete Save Slot ${slot}`);
+      remove.addEventListener("click", () => showDeleteSaveConfirmation(slot));
+      slotCard.appendChild(remove);
+    }
+    list.appendChild(slotCard);
+  }
+}
+function launchSaveSlot(slot) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("saveSlotStart", String(slot));
+  window.location.replace(url.href);
+}
+function showDeleteSaveConfirmation(slot) {
+  pendingDeleteSaveSlot = slot;
+  const overlay = document.getElementById("delete-save-confirm-overlay");
+  if (overlay) overlay.classList.remove("hidden");
+}
+function hideDeleteSaveConfirmation() {
+  pendingDeleteSaveSlot = null;
+  const overlay = document.getElementById("delete-save-confirm-overlay");
+  if (overlay) overlay.classList.add("hidden");
+}
+function deleteSelectedSaveSlot() {
+  if (pendingDeleteSaveSlot === null) return;
+  const slot = pendingDeleteSaveSlot;
+  try {
+    clearSaveSlotStorage(slot);
+    if (slot === 1) {
+      for (const key of LEGACY_SAVE_KEYS) localStorage.removeItem(key);
+    }
+  } catch (e) {
+    console.error("save slot deletion failed", e);
+    return;
+  }
+  hideDeleteSaveConfirmation();
+  renderSaveSlotChoices();
 }
 // First-load preload (tiered for fast menu): Tier 0 blocks the loading
 // screen (splash + menu theme only); Tier 1 streams right after.
@@ -707,7 +843,7 @@ function findCourseById(id) {
 }
 function isBossDefeated() {
   try {
-    const raw = localStorage.getItem(BOSS_DEFEATED_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(BOSS_DEFEATED_KEY));
     if (!raw) return false;
     const d = JSON.parse(raw);
     return !!(d && d.version === 1 && d.defeated === true);
@@ -725,7 +861,7 @@ function ensureDailyCourse() {
 }
 function markBossDefeated() {
   try {
-    localStorage.setItem(BOSS_DEFEATED_KEY, JSON.stringify({ version: 1, defeated: true, defeatedAt: Date.now() }));
+    localStorage.setItem(getSaveSlotStorageKey(BOSS_DEFEATED_KEY), JSON.stringify({ version: 1, defeated: true, defeatedAt: Date.now() }));
   } catch { }
   // Generate the daily course lazily on the next menu render so the boss death
   // sequence never pays the 9-hole generation cost.
@@ -2694,12 +2830,12 @@ function saveProgress() {
   // Boss prototype must never overwrite or delete campaign progress.
   if (bossModeActive) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(getSavePayload()));
+    localStorage.setItem(getSaveSlotStorageKey(STORAGE_KEY), JSON.stringify(getSavePayload()));
   } catch (e) { }
 }
 function loadProgress() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(STORAGE_KEY));
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.version !== 1) return null;
@@ -2937,24 +3073,8 @@ function loadProgress() {
   }
 }
 function clearProgress() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch { };
+  try { localStorage.removeItem(getSaveSlotStorageKey(STORAGE_KEY)); } catch { };
 }
-function clearAllStorageForSeedGeneration() {
-  // Requirement: Generating a new seed shall remove all state from local storage
-  try { localStorage.clear(); } catch { }
-  try { clearProgression(); } catch { }
-  try { clearLastLoadout(); } catch { }
-  try { clearHighScore(); } catch { }
-  try { clearProgress(); } catch { }
-  // Also invalidate in-memory course cache
-  try { invalidateCoursesCache(); } catch { }
-  try { dailyCourse = null; } catch { }
-  // Reset run-specific progress variables
-  try { runHolesCleared = 0; runCoinsEarned = 0; } catch { }
-  try { coinSummaryVisible = false; syncCoinSummaryOverlay(); } catch { }
-  try { courseClearedVisible = false; pendingCourseComplete = false; pendingCourseClearedIsRecord = false; syncCourseClearedOverlay(); } catch { }
-}
-
 // Pause Menu per REQ-028 — Escape, Resume/New Game, reward stats xN
 let pauseMenuVisible = false;
 let pauseMenuHover = null;
@@ -3018,6 +3138,19 @@ function wireMenuHamburger() {
         try { closeMenuHamburger(); } catch {}
         try { showHelpOverlay(); } catch {}
         try { audioUIClick(); } catch {}
+      });
+    }
+    const exitItem = document.getElementById('menu-exit-game-button');
+    if (exitItem && !exitItem.__wired) {
+      exitItem.__wired = true;
+      exitItem.addEventListener('click', () => {
+        try { audioUIClick(); } catch {}
+        try { closeMenuHamburger(); } catch {}
+        saveSlotPickerVisible = true;
+        courseMenuVisible = false;
+        helpVisible = false;
+        try { renderSaveSlotChoices(); } catch (e) { console.warn("save slot list failed", e); }
+        try { syncMainMenu(); } catch {}
       });
     }
   } catch {}
@@ -3091,7 +3224,7 @@ let helpVisible = false;
 let isInLevelPause = false;
 function hasRestorableSave() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(STORAGE_KEY));
     if (!raw) return false;
     const d = JSON.parse(raw);
     if (!d || d.version !== 1 || !d.courseId) return false;
@@ -3270,7 +3403,7 @@ function openInLevelPause() {
 const HIGH_SCORE_KEY = "golfVectorField.highScore.v1";
 function getHighScore() {
   try {
-    const raw = localStorage.getItem(HIGH_SCORE_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(HIGH_SCORE_KEY));
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (d && typeof d.bestTotal === 'number' && Number.isFinite(d.bestTotal)) return Math.max(0, Math.floor(d.bestTotal));
@@ -3279,9 +3412,9 @@ function getHighScore() {
   } catch { return null; }
 }
 function setHighScore(n) {
-  try { localStorage.setItem(HIGH_SCORE_KEY, JSON.stringify({ version: 1, bestTotal: Math.max(0, Math.floor(n)) })); } catch { };
+  try { localStorage.setItem(getSaveSlotStorageKey(HIGH_SCORE_KEY), JSON.stringify({ version: 1, bestTotal: Math.max(0, Math.floor(n)) })); } catch { };
 }
-function clearHighScore() { try { localStorage.removeItem(HIGH_SCORE_KEY); } catch { }; }
+function clearHighScore() { try { localStorage.removeItem(getSaveSlotStorageKey(HIGH_SCORE_KEY)); } catch { }; }
 function maybeUpdateHighScore() {
   if (!activeCourse) return;
   const isDaily = activeCourse.daily === true;
@@ -3828,6 +3961,12 @@ function createNewCourseWithHoles(holeCount, difficulty) {
 }
 
 function syncMainMenu() {
+  if (bootGateVisible && getActiveSaveSlot() === null) {
+    const bootMenu = document.getElementById("main-menu-overlay");
+    if (bootMenu) bootMenu.classList.remove("hidden");
+    try { syncParallaxVisibility(); } catch { }
+    return;
+  }
   let isCut = false; try { isCut = cutsceneIsActive(); } catch { }
   // During cutscene, hide main menu and splash so cutscene background is visible
   if (isCut) {
@@ -3849,10 +3988,17 @@ function syncMainMenu() {
       const root = document.getElementById('main-menu-root');
       const cm = document.getElementById('course-menu');
       const helpBtn = document.getElementById('help-button');
-      const seedWrapper = document.getElementById('campaign-seed-wrapper');
+      const saveSlots = document.getElementById('save-slot-overlay');
       const menuTitle = document.getElementById('menu-title');
+      if (saveSlots) saveSlots.classList.toggle("hidden", !saveSlotPickerVisible);
       // When loadout or coin summary is visible, hide main menu buttons but keep splash background (black transparent backdrop like loadout)
-      if (startingItemsVisible || loadoutVisible || coinSummaryVisible || courseClearedVisible) {
+      if (saveSlotPickerVisible) {
+        if (mmc) mmc.classList.add('hidden');
+        if (root) root.classList.add('hidden');
+        if (cm) cm.classList.add('hidden');
+        if (helpBtn) helpBtn.classList.add('hidden');
+        if (menuTitle) menuTitle.classList.remove('hidden');
+      } else if (startingItemsVisible || loadoutVisible || coinSummaryVisible || courseClearedVisible) {
         if (mmc) mmc.classList.add('hidden');
         if (root) root.classList.add('hidden');
         if (cm) cm.classList.add('hidden');
@@ -3887,10 +4033,11 @@ function syncMainMenu() {
       // Always hide chrome when loadout or coin summary is active — keep only splash image
       if (startingItemsVisible || loadoutVisible || coinSummaryVisible || courseClearedVisible) {
         if (helpBtn) helpBtn.classList.add('hidden');
-        if (seedWrapper) seedWrapper.classList.add('hidden');
         if (menuTitle) menuTitle.classList.add('hidden');
       }
     } else {
+      const saveSlots = document.getElementById('save-slot-overlay');
+      if (saveSlots) saveSlots.classList.add("hidden");
       el.classList.add("hidden");
       el.classList.remove("with-backdrop");
       el.dataset.mode = "";
@@ -3898,29 +4045,9 @@ function syncMainMenu() {
   }
   // Help overlay is global — sync separately
   syncHelpOverlay();
-  syncCampaignSeedDisplay();
   syncProgressionDisplay();
   syncLoadoutOverlay();
   syncCoinSummaryOverlay();
-  // If main menu hidden or help visible, hide campaign edit popup
-  if (!mainMenuVisible || helpVisible) {
-    if (campaignEditVisible || campaignConfirmVisible) {
-      campaignEditVisible = false;
-      campaignConfirmVisible = false;
-      pendingCampaignAction = null;
-      syncCampaignEditOverlay();
-      syncCampaignConfirmOverlay();
-    } else {
-      // ensure overlay hidden even if flag already false (stale DOM)
-      const ce = document.getElementById('campaign-edit-overlay');
-      if (ce && !ce.classList.contains('hidden')) ce.classList.add('hidden');
-      const cf = document.getElementById('campaign-confirm-overlay');
-      if (cf && !cf.classList.contains('hidden')) cf.classList.add('hidden');
-    }
-  } else {
-    syncCampaignEditOverlay();
-    syncCampaignConfirmOverlay();
-  }
   // Parallax layered background
   try { syncParallaxVisibility(); } catch { }
   // Ensure bottom background reflects mode (splash vs terrain)
@@ -3934,209 +4061,6 @@ function syncMainMenu() {
   try { updateAttemptsUI(); } catch { }
   try { syncAudioToggleUI(); } catch { }
   try { syncMenuHamburger(); } catch { }
-}
-
-let campaignEditVisible = false;
-let campaignConfirmVisible = false;
-let pendingCampaignAction = null; // {type:'refresh'} or {type:'apply', seed:string}
-const CAMPAIGN_SEED_REGEX = /^[0-9a-f]+$/;
-const CAMPAIGN_SEED_LENGTH = 8;
-function isValidCampaignSeed(s) {
-  const t = String(s || '').trim();
-  return t.length === CAMPAIGN_SEED_LENGTH && CAMPAIGN_SEED_REGEX.test(t);
-}
-function isCampaignEditVisible() { return campaignEditVisible; }
-function isCampaignConfirmVisible() { return campaignConfirmVisible; }
-function syncCampaignEditOverlay() {
-  const el = document.getElementById('campaign-edit-overlay');
-  if (!el) return;
-  if (campaignEditVisible) {
-    el.classList.remove('hidden');
-    try {
-      const cs = (typeof getCampaignSeed === 'function' ? getCampaignSeed() : null) || '';
-      const cur = document.getElementById('campaign-edit-current-seed');
-      if (cur) cur.textContent = String(cs);
-      const inp = document.getElementById('campaign-seed-input');
-      if (inp) {
-        inp.value = String(cs);
-        // clear previous error
-        const err = document.getElementById('campaign-seed-error');
-        if (err) { err.textContent = ''; err.classList.add('hidden'); }
-        setTimeout(() => { try { inp.focus(); inp.select(); } catch { }; }, 0);
-      }
-    } catch { };
-  } else {
-    el.classList.add('hidden');
-  }
-}
-function showCampaignEditOverlay() {
-  if (!mainMenuVisible) return;
-  campaignEditVisible = true;
-  // ensure confirm hidden when opening edit
-  campaignConfirmVisible = false;
-  pendingCampaignAction = null;
-  syncCampaignConfirmOverlay();
-  syncCampaignEditOverlay();
-}
-function hideCampaignEditOverlay() {
-  campaignEditVisible = false;
-  campaignConfirmVisible = false;
-  pendingCampaignAction = null;
-  syncCampaignEditOverlay();
-  syncCampaignConfirmOverlay();
-  try {
-    const err = document.getElementById('campaign-seed-error');
-    if (err) { err.textContent = ''; err.classList.add('hidden'); }
-  } catch { };
-}
-function syncCampaignConfirmOverlay() {
-  const el = document.getElementById('campaign-confirm-overlay');
-  if (!el) return;
-  if (campaignConfirmVisible) el.classList.remove('hidden');
-  else el.classList.add('hidden');
-}
-function showCampaignConfirm(action) {
-  pendingCampaignAction = action;
-  campaignConfirmVisible = true;
-  syncCampaignConfirmOverlay();
-}
-function hideCampaignConfirm(keepEditOpen) {
-  campaignConfirmVisible = false;
-  pendingCampaignAction = null;
-  syncCampaignConfirmOverlay();
-  if (!keepEditOpen) hideCampaignEditOverlay();
-}
-function executePendingCampaignAction() {
-  const act = pendingCampaignAction;
-  if (!act) return;
-  if (act.type === 'refresh') {
-    try {
-      clearAllStorageForSeedGeneration();
-      const res = regenerateCampaign();
-      try { courses = res.courses || loadCoursesFromStorage(); } catch { courses = loadCoursesFromStorage(); }
-      rewardSeedCounter = 0;
-      rewardPending = false; rewardOffered = []; rewardMenuVisible = false; pendingRewardType = null; rewardRerolled = false;
-      _lastCourseListSig = null;
-      try { renderCourseList(); } catch { };
-      syncCampaignSeedDisplay();
-      syncProgressionDisplay();
-      hideCampaignEditOverlay();
-      updateHotbarUI();
-    } catch (e) { console.warn('campaign regenerate failed', e); }
-  } else if (act.type === 'apply') {
-    const val = String(act.seed || '').trim();
-    try {
-      clearAllStorageForSeedGeneration();
-      const res = applyManualSeed(val);
-      try { courses = (res && res.courses) ? res.courses : loadCoursesFromStorage(); } catch { courses = loadCoursesFromStorage(); }
-      rewardSeedCounter = 0;
-      rewardPending = false; rewardOffered = []; rewardMenuVisible = false; pendingRewardType = null; rewardRerolled = false;
-      _lastCourseListSig = null;
-      try { renderCourseList(); } catch { };
-      syncCampaignSeedDisplay();
-      syncProgressionDisplay();
-      hideCampaignEditOverlay();
-      updateHotbarUI();
-    } catch (e) { console.warn('apply seed failed', e); try { showToast('Invalid seed'); } catch { }; }
-  }
-  pendingCampaignAction = null;
-  campaignConfirmVisible = false;
-  syncCampaignConfirmOverlay();
-}
-
-function syncCampaignSeedDisplay() {
-  const wrapper = document.getElementById('campaign-seed-wrapper');
-  const el = document.getElementById('campaign-seed-display');
-  if (!el) return;
-  try {
-    const cs = (typeof getCampaignSeed === 'function' ? getCampaignSeed() : null) || '';
-    el.textContent = 'Seed: ' + String(cs);
-    let isCut = false; try { isCut = cutsceneIsActive(); } catch { }
-    const show = !!mainMenuVisible && !startingItemsVisible && !loadoutVisible && !coinSummaryVisible && !courseClearedVisible && !isCut;
-    if (wrapper) wrapper.classList.toggle('hidden', !show);
-    else el.classList.toggle('hidden', !show);
-    // also update popup current seed if visible
-    const cur = document.getElementById('campaign-edit-current-seed');
-    if (cur) cur.textContent = String(cs);
-  } catch { };
-}
-
-function handleCampaignRegenerate() {
-  // New spec: refresh button shows warning popup, not immediate confirm
-  // Show second warning overlay; keep edit popup open underneath
-  showCampaignConfirm({ type: 'refresh' });
-}
-function handleCampaignRefreshViaConfirm() {
-  // Legacy path using native confirm for programmatic callers (tests that stub confirm)
-  // If confirm returns false, abort; else execute refresh
-  try {
-    if (typeof confirm === 'function' && !confirm('Re-generating the seed will regenerate all levels and you will lose your progress. Continue?')) return;
-  } catch { };
-  try {
-    clearAllStorageForSeedGeneration();
-    const res = regenerateCampaign();
-    try { courses = res.courses || loadCoursesFromStorage(); } catch { courses = loadCoursesFromStorage(); }
-    rewardSeedCounter = 0;
-    rewardPending = false; rewardOffered = []; rewardMenuVisible = false; pendingRewardType = null; rewardRerolled = false;
-    _lastCourseListSig = null;
-    try { renderCourseList(); } catch { };
-    syncCampaignSeedDisplay();
-    syncProgressionDisplay();
-    hideCampaignEditOverlay();
-    updateHotbarUI();
-  } catch (e) { console.warn('campaign regenerate failed', e); }
-}
-function handleManualSeedApply() {
-  const input = document.getElementById('campaign-seed-input');
-  const valRaw = input ? String(input.value || '').trim() : '';
-  const val = valRaw;
-  const errEl = document.getElementById('campaign-seed-error');
-  // Validation: must be 0-9 a-f hex and expected length 8
-  if (!val) {
-    if (errEl) { errEl.textContent = 'Seed cannot be empty'; errEl.classList.remove('hidden'); }
-    else try { showToast('Seed cannot be empty'); } catch { };
-    return;
-  }
-  if (!isValidCampaignSeed(val)) {
-    if (errEl) { errEl.textContent = 'Invalid seed: must be ' + CAMPAIGN_SEED_LENGTH + ' characters 0-9a-f'; errEl.classList.remove('hidden'); }
-    else try { showToast('Invalid seed'); } catch { };
-    return;
-  }
-  const current = (typeof getCampaignSeed === 'function' ? String(getCampaignSeed() || '') : '');
-  if (val === current) {
-    // Same as current → simply close, no warning, no regeneration
-    if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
-    hideCampaignEditOverlay();
-    return;
-  }
-  // Changed → show warning popup (same as refresh)
-  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
-  showCampaignConfirm({ type: 'apply', seed: val });
-}
-function handleManualSeedApplyLegacy() {
-  // Legacy direct apply without validation (for tests using __applyManualSeed)
-  const input = document.getElementById('campaign-seed-input');
-  const val = input ? String(input.value || '').trim() : '';
-  if (!val) {
-    try { showToast('Seed cannot be empty'); } catch { };
-    return;
-  }
-  try {
-    if (typeof confirm === 'function' && !confirm('Re-generating the seed will regenerate all levels and you will lose your progress. Continue?')) return;
-  } catch { };
-  try {
-    clearAllStorageForSeedGeneration();
-    const res = applyManualSeed(val);
-    try { courses = (res && res.courses) ? res.courses : loadCoursesFromStorage(); } catch { courses = loadCoursesFromStorage(); }
-    rewardSeedCounter = 0;
-    rewardPending = false; rewardOffered = []; rewardMenuVisible = false; pendingRewardType = null; rewardRerolled = false;
-    _lastCourseListSig = null;
-    try { renderCourseList(); } catch { };
-    syncCampaignSeedDisplay();
-    syncProgressionDisplay();
-    hideCampaignEditOverlay();
-    updateHotbarUI();
-  } catch (e) { console.warn('apply seed failed', e); try { showToast('Invalid seed'); } catch { }; }
 }
 
 function syncHelpOverlay() {
@@ -4819,7 +4743,7 @@ function journalCourseKey() { try { return activeCourse ? String(activeCourse.ho
 function journalCourseName() { try { return (activeCourse && activeCourse.name) || ''; } catch { return ''; } }
 function loadJournalStore() {
   try {
-    const raw = localStorage.getItem(JOURNAL_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(JOURNAL_KEY));
     if (!raw) return { version: 1, best: {} };
     const d = JSON.parse(raw);
     if (!d || d.version !== 1 || !d.best || typeof d.best !== 'object') return { version: 1, best: {} };
@@ -4827,7 +4751,7 @@ function loadJournalStore() {
   } catch { return { version: 1, best: {} }; }
 }
 function saveJournalStore(store) {
-  try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(store)); } catch { }
+  try { localStorage.setItem(getSaveSlotStorageKey(JOURNAL_KEY), JSON.stringify(store)); } catch { }
 }
 function getJournalBest(key) {
   try {
@@ -8667,13 +8591,26 @@ function init() {
   }
   // Dimension-Y boss debug jump (?boss=1) bypasses the campaign boot path.
   const pendingBossParams = getBossLaunchParams();
+  let requestedSaveSlot = null;
+  try {
+    const url = new URL(window.location.href);
+    const slot = Number(url.searchParams.get("saveSlotStart"));
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 3) {
+      requestedSaveSlot = slot;
+      setActiveSaveSlot(slot);
+      url.searchParams.delete("saveSlotStart");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch (e) {
+    console.warn("save slot startup failed", e);
+  }
   // 13-pwa: installable/offline support (best-effort, never blocks boot).
   try { registerServiceWorker(); } catch { }
   // Boot gate: splash + "click to continue" (audio-unlock gesture).
   try {
     const gate = document.getElementById("continue-overlay");
     if (gate) {
-      if (pendingBossParams) {
+      if (pendingBossParams || requestedSaveSlot !== null) {
         bootGateVisible = false;
         gate.classList.add("hidden");
       } else {
@@ -8778,10 +8715,20 @@ function init() {
   const continueBtn = document.getElementById('continue-button');
   const newGameBtn = document.getElementById('new-game-button');
   const helpBtn = document.getElementById('help-button');
+  const deleteSaveConfirm = document.getElementById('delete-save-confirm-overlay');
+  const deleteSaveConfirmOk = document.getElementById('delete-save-confirm-ok');
+  const deleteSaveConfirmCancel = document.getElementById('delete-save-confirm-cancel');
   const courseMenuBack = document.getElementById('course-menu-back');
   const helpBackBtn = document.getElementById('help-back-button');
   if (continueBtn) {
     continueBtn.addEventListener('click', () => handleContinue());
+  }
+  if (deleteSaveConfirmOk) deleteSaveConfirmOk.addEventListener('click', deleteSelectedSaveSlot);
+  if (deleteSaveConfirmCancel) deleteSaveConfirmCancel.addEventListener('click', hideDeleteSaveConfirmation);
+  if (deleteSaveConfirm) {
+    deleteSaveConfirm.addEventListener('click', (event) => {
+      if (event.target === deleteSaveConfirm) hideDeleteSaveConfirmation();
+    });
   }
   if (newGameBtn) {
     newGameBtn.addEventListener('click', () => showCourseMenu());
@@ -8939,103 +8886,6 @@ function init() {
     });
   }
 
-  // 12-campaign: campaign seed display + edit popup (seed input / refresh / OK/Cancel + confirm)
-  const campaignEditBtn = document.getElementById('campaign-seed-edit-button');
-  const campaignEditOverlay = document.getElementById('campaign-edit-overlay');
-  const campaignEditClose = document.getElementById('campaign-edit-close');
-  const campaignRegenBtn = document.getElementById('campaign-regenerate-button');
-  const campaignApplyBtn = document.getElementById('campaign-seed-apply');
-  const campaignRefreshBtn = document.getElementById('campaign-seed-refresh');
-  const campaignOkBtn = document.getElementById('campaign-seed-ok');
-  const campaignCancelBtn = document.getElementById('campaign-seed-cancel');
-  const campaignInput = document.getElementById('campaign-seed-input');
-  const campaignConfirmOverlay = document.getElementById('campaign-confirm-overlay');
-  const campaignConfirmOk = document.getElementById('campaign-confirm-ok');
-  const campaignConfirmCancel = document.getElementById('campaign-confirm-cancel');
-  if (campaignEditBtn) {
-    campaignEditBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showCampaignEditOverlay();
-    });
-  }
-  // Cancel / close aliases
-  if (campaignEditClose) {
-    campaignEditClose.addEventListener('click', () => hideCampaignEditOverlay());
-  }
-  if (campaignCancelBtn) {
-    campaignCancelBtn.addEventListener('click', () => hideCampaignEditOverlay());
-  }
-  if (campaignEditOverlay) {
-    campaignEditOverlay.addEventListener('click', (e) => {
-      if (e.target === campaignEditOverlay) hideCampaignEditOverlay();
-    });
-  }
-  // Refresh (icon only) -> warning popup
-  if (campaignRefreshBtn) {
-    campaignRefreshBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleCampaignRegenerate();
-    });
-  }
-  if (campaignRegenBtn) {
-    campaignRegenBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleCampaignRegenerate();
-    });
-  }
-  // OK -> validate then maybe warning
-  if (campaignOkBtn) {
-    campaignOkBtn.addEventListener('click', () => handleManualSeedApply());
-  }
-  if (campaignApplyBtn) {
-    campaignApplyBtn.addEventListener('click', () => handleManualSeedApply());
-  }
-  if (campaignInput) {
-    campaignInput.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // Only accept [0-9a-f] — block g-z etc. at keydown level
-      if (e.key.length === 1) {
-        const k = e.key.toLowerCase();
-        // If it's a letter/digit but not hex, block it
-        if (/^[0-9a-z]$/.test(k) && !/^[0-9a-f]$/.test(k)) {
-          e.preventDefault();
-          return;
-        }
-        // Also block symbols that are single char but not hex? Allow control keys already handled
-        // Let hex chars through
-      }
-      if (e.key === 'Enter') { e.preventDefault(); handleManualSeedApply(); }
-      if (e.key === 'Escape') { e.preventDefault(); hideCampaignEditOverlay(); }
-    });
-    campaignInput.addEventListener('input', () => {
-      // Enforce hex charset, lowercase, maxlength 8
-      const start = campaignInput.selectionStart;
-      const end = campaignInput.selectionEnd;
-      let v = campaignInput.value.toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 8);
-      if (v !== campaignInput.value) {
-        campaignInput.value = v;
-        try { campaignInput.setSelectionRange(start, end); } catch { };
-      }
-      const err = document.getElementById('campaign-seed-error');
-      if (err && !err.classList.contains('hidden')) { err.textContent = ''; err.classList.add('hidden'); }
-    });
-  }
-  // Confirm overlay
-  if (campaignConfirmOverlay) {
-    campaignConfirmOverlay.addEventListener('click', (e) => {
-      if (e.target === campaignConfirmOverlay) {
-        // cancel only warning, keep edit open
-        hideCampaignConfirm(true);
-      }
-    });
-  }
-  if (campaignConfirmOk) {
-    campaignConfirmOk.addEventListener('click', () => executePendingCampaignAction());
-  }
-  if (campaignConfirmCancel) {
-    campaignConfirmCancel.addEventListener('click', () => hideCampaignConfirm(true));
-  }
-
   // Progression: loadout + coin summary wiring (10-progression.md)
   const loadoutOverlay = document.getElementById('loadout-overlay');
   const loadoutStartBtn = document.getElementById('loadout-start-button');
@@ -9124,6 +8974,7 @@ function init() {
   if (pendingBossParams) {
     try { startBossMode(pendingBossParams); } catch (e) { console.warn("boss start failed", e); }
   }
+  if (pendingBossParams || requestedSaveSlot !== null) {
   // REQ-031: load courses collection before progress (so courseId can be resolved)
   try { loadCourses(); } catch (e) { console.warn('loadCourses failed', e); }
   // Daily Mulligan: unlocked after the final boss; load/regenerate for today so
@@ -9133,7 +8984,7 @@ function init() {
   // shopStock existed BEFORE loadProgression normalizes them.
   let legacyMissingShopStock = false;
   try {
-    const raw0 = localStorage.getItem(PROGRESSION_KEY);
+    const raw0 = localStorage.getItem(getSaveSlotStorageKey(PROGRESSION_KEY));
     if (raw0) {
       try {
         const d0 = JSON.parse(raw0);
@@ -9151,7 +9002,6 @@ function init() {
       } catch { }
     }
   }
-  try { syncCampaignSeedDisplay(); } catch { };
   try { syncProgressionDisplay(); } catch { };
   try { syncLoadoutOverlay(); } catch { };
   try { syncCoinSummaryOverlay(); } catch { };
@@ -9179,7 +9029,7 @@ function init() {
     resizeWindOverlay();
   } catch (e) { console.warn('wind overlay init failed', e); }
   // Auto-resume: if valid save exists, load it directly — no Continue button (removed)
-  if (!pendingBossParams && hasRestorableSave()) {
+  if (!pendingBossParams && requestedSaveSlot !== null && hasRestorableSave()) {
     try {
       const _secretHole = getSecretHoleFromURL();
       if (_secretHole && _secretHole >= 1 && _secretHole <= LEVELS.length) {
@@ -9263,7 +9113,7 @@ function init() {
       }
     }
   }
-  if (!pendingBossParams && !window.__autoResumed) {
+  if (!pendingBossParams && requestedSaveSlot !== null && !window.__autoResumed) {
     // No save or failed — show main menu (no Continue button)
     // Secret: URL param ?hole=N or ?level=N or #hole-N allows direct hole select (hidden) — clear save and set hole behind menu
     const _secretHole = getSecretHoleFromURL();
@@ -9311,6 +9161,12 @@ function init() {
   if (window.__autoResumed) {
     // Clean up flag after auto-resume
     delete window.__autoResumed;
+  }
+  }
+  if (!pendingBossParams && requestedSaveSlot === null) {
+    mainMenuVisible = true;
+    syncMainMenu();
+    try { maybeHideLoadingAfterSplash(); setTimeout(hideLoadingScreen, 400); } catch { }
   }
   // Secret: react to hash changes for direct hole jumps (single listener)
   window.addEventListener("hashchange", () => {
@@ -9476,6 +9332,14 @@ function init() {
       try { e.preventDefault(); } catch { }
       return;
     }
+    const deleteSaveDialog = document.getElementById("delete-save-confirm-overlay");
+    if (deleteSaveDialog && !deleteSaveDialog.classList.contains("hidden")) {
+      if (e.code === "Escape") {
+        hideDeleteSaveConfirmation();
+        e.preventDefault();
+      }
+      return;
+    }
     // 11-cutscenes has top priority — Space/R fast-forward and advance dialog, Escape skip
     try { if (cutsceneIsActive()) { if (cutsceneHandleInput(e)) { return; } const ae0 = document.activeElement; const isIn0 = ae0 && (ae0.tagName === 'INPUT' || ae0.tagName === 'TEXTAREA' || ae0.isContentEditable); if (!isIn0) e.preventDefault(); return; } } catch { }
     // 12-banter: in-place dialog — Space/R/Click fast-forward then advance, Escape advances (pause stays blocked)
@@ -9528,31 +9392,6 @@ function init() {
         handleGameOverReturn();
         e.preventDefault();
       }
-      return;
-    }
-    // Campaign edit/confirm popup priority inside main menu
-    if (campaignConfirmVisible) {
-      if (e.code === "Escape") {
-        hideCampaignConfirm(true);
-        e.preventDefault();
-        return;
-      }
-      e.preventDefault();
-      return;
-    }
-    if (campaignEditVisible) {
-      if (e.code === "Escape") {
-        hideCampaignEditOverlay();
-        e.preventDefault();
-        return;
-      }
-      const ae = document.activeElement;
-      const isInput = ae && ae.id === 'campaign-seed-input';
-      if (isInput) {
-        // allow typing, Enter, Backspace, etc. in input
-        if (e.code === "Enter" || e.key.length === 1 || e.code === "Backspace" || e.code === "Delete" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Home" || e.code === "End" || (e.ctrlKey || e.metaKey)) return;
-      }
-      e.preventDefault();
       return;
     }
     // End Run confirm has priority when visible
@@ -10752,12 +10591,6 @@ if (typeof window !== 'undefined') {
   window.getSoftlockTextForCurrentState = getSoftlockTextForCurrentState;
   window.SOFTLOCK_TEXT_NORMAL = SOFTLOCK_TEXT_NORMAL;
   window.SOFTLOCK_TEXT_LAST = SOFTLOCK_TEXT_LAST;
-  // 12-campaign
-  window.__getCampaignSeed = () => (typeof getCampaignSeed === 'function' ? getCampaignSeed() : null);
-  window.__setCampaignSeed = (s) => (typeof setCampaignSeed === 'function' ? setCampaignSeed(s) : null);
-  window.__regenerateCampaign = () => handleCampaignRegenerate();
-  window.__applyManualSeed = (s) => { const inp = document.getElementById('campaign-seed-input'); if (inp) inp.value = s; handleManualSeedApplyLegacy(); };
-  window.__applyManualSeedValidated = (s) => { const inp = document.getElementById('campaign-seed-input'); if (inp) inp.value = s; handleManualSeedApply(); };
   window.__getRewardSeedCounter = getRewardSeedCounter;
   window.__setRewardSeedCounter = setRewardSeedCounter;
   window.__seededShuffle = seededShuffle;
@@ -10779,23 +10612,6 @@ if (typeof window !== 'undefined') {
   window.__closeRewardMenuWithoutReward = closeRewardMenuWithoutReward;
   window.__discardBagSlotAndClaimReward = discardBagSlotAndClaimReward;
   window.__getBagFromTypeList = setBagFromTypeList;
-  window.__isCampaignEditVisible = isCampaignEditVisible;
-  window.__isCampaignConfirmVisible = isCampaignConfirmVisible;
-  window.__showCampaignEditOverlay = showCampaignEditOverlay;
-  window.__hideCampaignEditOverlay = hideCampaignEditOverlay;
-  window.__syncCampaignEditOverlay = syncCampaignEditOverlay;
-  window.__syncCampaignSeedDisplay = syncCampaignSeedDisplay;
-  window.__syncCampaignConfirmOverlay = syncCampaignConfirmOverlay;
-  window.__showCampaignConfirm = showCampaignConfirm;
-  window.__hideCampaignConfirm = hideCampaignConfirm;
-  window.__executePendingCampaignAction = executePendingCampaignAction;
-  window.__isValidCampaignSeed = isValidCampaignSeed;
-  window.__handleCampaignRegenerate = handleCampaignRegenerate;
-  window.__handleManualSeedApply = handleManualSeedApply;
-  window.getCampaignSeed = getCampaignSeed;
-  window.setCampaignSeed = setCampaignSeed;
-  window.regenerateCampaign = regenerateCampaign;
-  window.applyManualSeed = applyManualSeed;
   // 10-progression (persistent loadout + coins)
   window.__isLoadoutVisible = isLoadoutVisible;
   window.__isLoadoutDismissGraceActive = isLoadoutDismissGraceActive;
@@ -10903,9 +10719,6 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'loadoutUnlockedAtRunStart', { get: () => loadoutUnlockedAtRunStart, set: (v) => { loadoutUnlockedAtRunStart = Math.max(1, Math.min(4, Math.floor(v))); } });
   window.__loadoutUnlockedAtRunStart = loadoutUnlockedAtRunStart;
   window.__getLoadoutUnlockedAtRunStart = () => loadoutUnlockedAtRunStart;
-  Object.defineProperty(window, 'campaignEditVisible', { get: () => campaignEditVisible, set: (v) => { campaignEditVisible = !!v; syncCampaignEditOverlay(); } });
-  Object.defineProperty(window, '__campaignEditVisible', { get: () => campaignEditVisible, set: (v) => { campaignEditVisible = !!v; syncCampaignEditOverlay(); } });
-  Object.defineProperty(window, 'campaignSeed', { get: () => (typeof getCampaignSeed === 'function' ? getCampaignSeed() : null), set: (v) => { if (typeof setCampaignSeed === 'function') setCampaignSeed(v); syncCampaignSeedDisplay(); } });
   Object.defineProperty(window, 'rewardSeedCounter', { get: () => rewardSeedCounter, set: (v) => { rewardSeedCounter = Math.max(0, Math.floor(v || 0)); } });
 }
 

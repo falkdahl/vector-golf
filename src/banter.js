@@ -5,6 +5,7 @@
 // the end of the previous one (auto chain). Space/KeyR/Click fast-forwards a
 // revealing box, pressing again advances immediately.
 import { playTypeTick as audioTypeTick } from "./audio.js";
+import { getSaveSlotStorageKey } from "./saveSlots.js";
 
 export const BANTER_CPS = 20;
 export const BANTER_LINGER_MS = 1000;
@@ -223,7 +224,7 @@ export const ONBOARDING_BANTER_IDS = [
 
 function loadBanterState() {
   try {
-    const raw = localStorage.getItem(BANTER_STATE_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(BANTER_STATE_KEY));
     if (!raw) return { count: 0, lastId: null, bag: null };
     const d = JSON.parse(raw);
     if (!d || d.version !== 1) return { count: 0, lastId: null, bag: null };
@@ -244,7 +245,7 @@ function saveBanterState(state) {
     const payload = { version: 1, count: Math.max(0, Math.floor(state.count || 0)) };
     if (state.lastId) payload.lastId = state.lastId;
     if (Array.isArray(state.bag)) payload.bag = state.bag.filter((id) => typeof id === 'string' && id);
-    localStorage.setItem(BANTER_STATE_KEY, JSON.stringify(payload));
+    localStorage.setItem(getSaveSlotStorageKey(BANTER_STATE_KEY), JSON.stringify(payload));
   } catch {}
 }
 

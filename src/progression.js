@@ -1,3 +1,5 @@
+import { getSaveSlotStorageKey } from "./saveSlots.js";
+
 export const PROGRESSION_KEY = "golfVectorField.progression.v1";
 export const LOADOUT_KEY = "golfVectorField.loadout.v1";
 export const COINS_PER_HOLE = 10;
@@ -23,10 +25,10 @@ export function purchase(){ return false; }
 export function addCoins(){ return 0; }
 export function saveProgression(){}
 export function loadProgression(){ return getProgression(); }
-export function clearProgression(){ try{ localStorage.removeItem(PROGRESSION_KEY);}catch{} }
+export function clearProgression(){ try{ localStorage.removeItem(getSaveSlotStorageKey(PROGRESSION_KEY));}catch{} }
 export function getLastLoadout(){ return null; }
 export function setLastLoadout(){ return false; }
-export function clearLastLoadout(){ try{ localStorage.removeItem(LOADOUT_KEY);}catch{} }
+export function clearLastLoadout(){ try{ localStorage.removeItem(getSaveSlotStorageKey(LOADOUT_KEY));}catch{} }
 export function hasLastLoadout(){ return false; }
 export function getUnlockedLoadoutSlots(){ return 3; }
 export function getNextLoadoutSlotCost(){ return null; }

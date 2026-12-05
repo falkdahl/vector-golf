@@ -1,6 +1,7 @@
 // Cutscene engine — 11-cutscenes.md
 // Static bg on bg-canvas, characters on game canvas, dialog HTML overlay, synchronized pan/zoom, typewriter
 import { playTypeTick as audioTypeTick, isMusicEnabled as audioIsMusicEnabled, isSfxEnabled as audioIsSfxEnabled } from "./audio.js";
+import { getSaveSlotStorageKey } from "./saveSlots.js";
 
 const LOGICAL_W = 1280;
 const LOGICAL_H = 720;
@@ -257,7 +258,7 @@ const cutsceneCache = new Map();
 export const CUTSCENE_SEEN_KEY = "golfVectorField.cutscenes.seen.v1";
 export function loadSeenCutscenes(){
   try{
-    const raw = localStorage.getItem(CUTSCENE_SEEN_KEY);
+    const raw = localStorage.getItem(getSaveSlotStorageKey(CUTSCENE_SEEN_KEY));
     if(!raw) return {version:1, seen:[]};
     const d = JSON.parse(raw);
     if(!d || d.version!==1 || !Array.isArray(d.seen)) return {version:1, seen:[]};
@@ -276,13 +277,13 @@ export function markCutsceneSeen(id){
     const sid = String(id);
     if(!cur.seen.includes(sid)){
       cur.seen.push(sid);
-      localStorage.setItem(CUTSCENE_SEEN_KEY, JSON.stringify({version:1, seen: cur.seen}));
+      localStorage.setItem(getSaveSlotStorageKey(CUTSCENE_SEEN_KEY), JSON.stringify({version:1, seen: cur.seen}));
     }
     return true;
   }catch{ return false; }
 }
 export function clearSeenCutscenes(){
-  try{ localStorage.removeItem(CUTSCENE_SEEN_KEY); }catch{}
+  try{ localStorage.removeItem(getSaveSlotStorageKey(CUTSCENE_SEEN_KEY)); }catch{}
 }
 
 // Sprite library (character sprite mappings) — for sheet cropping + character groups

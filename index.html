@@ -142,10 +142,6 @@
           <span class="title-line">Force</span>
           <span class="title-line">Golf</span>
         </div>
-        <div id="campaign-seed-wrapper" class="hidden">
-          <div id="campaign-seed-display">Seed: -</div>
-          <button id="campaign-seed-edit-button" title="Edit seed">✎</button>
-        </div>
       </div>
       <div class="main-menu-content">
         <div id="main-menu-root">
@@ -188,39 +184,23 @@
           <button id="music-toggle-button-menu" class="audio-toggle" data-pref="music">Music: ON</button>
           <button id="sfx-toggle-button-menu" class="audio-toggle" data-pref="sfx">SFX: ON</button>
           <button id="menu-hamburger-help-button">Help</button>
+          <button id="menu-exit-game-button" type="button">Exit Game</button>
         </div>
       </div>
-    </div>
-    <div id="campaign-edit-overlay" class="hidden">
-      <div class="campaign-edit-card">
-        <h3>Campaign Seed</h3>
-        <p class="campaign-edit-help hidden">Current seed: <span id="campaign-edit-current-seed">-</span></p>
-        <div id="campaign-edit-row">
-          <input id="campaign-seed-input" type="text" placeholder="Enter seed" maxlength="8" pattern="[0-9a-f]*"
-            autocomplete="off" spellcheck="false" autocapitalize="off" />
-          <button id="campaign-seed-refresh" title="Refresh seed" aria-label="Refresh seed">↻</button>
-          <!-- legacy alias hidden but functional for backward compat -->
-          <button id="campaign-regenerate-button" class="hidden" tabindex="-1" aria-hidden="true">Re-generate
-            Seed</button>
+      <div id="save-slot-overlay" class="hidden">
+        <div class="save-slot-panel">
+          <div id="save-slot-list"></div>
         </div>
-        <div id="campaign-edit-error" class="hidden"></div>
-        <div id="campaign-edit-actions">
-          <button id="campaign-seed-ok">OK</button>
-          <button id="campaign-seed-cancel">Cancel</button>
-          <!-- legacy aliases -->
-          <button id="campaign-seed-apply" class="hidden" tabindex="-1" aria-hidden="true">Apply Seed</button>
-          <button id="campaign-edit-close" class="hidden" tabindex="-1" aria-hidden="true">Close</button>
-        </div>
-      </div>
-    </div>
-    <div id="campaign-confirm-overlay" class="hidden">
-      <div class="campaign-confirm-card">
-        <h3>Regenerate campaign?</h3>
-        <p class="campaign-confirm-text">Refreshing the seed will re-generate all levels and all campaign progress will
-          be lost. You will lose your progress. Continue?</p>
-        <div class="campaign-confirm-actions">
-          <button id="campaign-confirm-ok">Confirm</button>
-          <button id="campaign-confirm-cancel">Cancel</button>
+        <div id="delete-save-confirm-overlay" class="hidden" role="dialog" aria-modal="true"
+          aria-labelledby="delete-save-confirm-title">
+          <div class="delete-save-confirm-card">
+            <h3 id="delete-save-confirm-title">Delete Save?</h3>
+            <p>Are you sure you want to delete this save?</p>
+            <div class="delete-save-confirm-actions">
+              <button id="delete-save-confirm-ok" type="button">Delete Save</button>
+              <button id="delete-save-confirm-cancel" type="button">Cancel</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
