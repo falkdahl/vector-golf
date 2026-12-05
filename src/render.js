@@ -66,6 +66,7 @@ export function invalidateCourseStaticCache() {
 let firstHoleCache = new Map(); // courseKey -> { canvas, dpr, lastUsed }
 let firstHoleSerial = 0;
 function firstHoleCacheMax() { try { return isMobileRender() ? 4 : 2; } catch { return 2; } }
+export function getFirstHoleCacheCapacity() { return firstHoleCacheMax(); }
 function touchFirstHole(key) {
   try {
     const e = firstHoleCache.get(key);

@@ -42,6 +42,7 @@ import {
   evictCourseHolesExcept,
   peekFirstHole,
   renderFirstHoleForCache,
+  getFirstHoleCacheCapacity,
   adoptFirstHoleAsHole0,
   getStaticCacheInfo,
   renderHoleOverlay,
@@ -695,11 +696,8 @@ function queueBackgroundStaticBuild() {
   };
   try { setTimeout(pump, 0); } catch { staticBuildScheduled = false; }
 }
-// First-hole pre-warm: render hole 0 of every staged course while the player
-// browses the main menu, so every course button starts instantly (adopted,
-// not re-rendered). One hole per task, largest courses first so a tight LRU
-// keeps the expensive clicks warm. Stops when leaving the menu or on course
-// start/DPR change (shared token with the next-hole pump).
+// First-hole pre-warm: render the largest staged courses that fit in the
+// bounded cache, one hole per task, while the player browses the main menu.
 let prewarmRunning = false;
 function queueFirstHolePrewarm(delayMs) {
   if (prewarmRunning) return;
@@ -712,6 +710,9 @@ function queueFirstHolePrewarm(delayMs) {
         if (myToken !== staticBuildToken) { prewarmRunning = false; return; }
         if (!mainMenuVisible) { prewarmRunning = false; return; }
         const dpr = staticCacheDpr();
+        const capacity = getFirstHoleCacheCapacity();
+        const cacheInfo = getStaticCacheInfo();
+        let cachedCount = cacheInfo && Array.isArray(cacheInfo.firstHoles) ? cacheInfo.firstHoles.length : 0;
         let list = [];
         try { list = [...(courses || [])].sort((a, b) => (((b && b.holes && b.holes.length) || 0) - ((a && a.holes && a.holes.length) || 0))); } catch {}
         for (const c of list) {
@@ -720,7 +721,11 @@ function queueFirstHolePrewarm(delayMs) {
           let have = false;
           try { have = !!peekFirstHole(ck, dpr); } catch {}
           if (have) continue;
-          try { renderFirstHoleForCache(ck, c.holes[0], dpr); } catch {}
+          if (cachedCount >= capacity) { prewarmRunning = false; return; }
+          let prewarmed = null;
+          try { prewarmed = renderFirstHoleForCache(ck, c.holes[0], dpr); } catch {}
+          if (!prewarmed) { prewarmRunning = false; return; }
+          cachedCount++;
           try { setTimeout(warmNext, 0); } catch { prewarmRunning = false; }
           return;
         }
