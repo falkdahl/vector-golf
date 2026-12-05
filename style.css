@@ -2389,6 +2389,26 @@ body {
   top: calc(var(--canvas-y) + 36px);
   left: calc(var(--canvas-x) + 64px);
 }
+#game-container:not(.mobile-mode) #bottom-bar {
+  bottom: calc(var(--canvas-y) + 12px);
+  max-width: min(96%, calc(var(--canvas-w) - 24px));
+}
+#game-container:not(.mobile-mode) #journal-wrapper {
+  bottom: calc(var(--canvas-y) + 12px);
+  left: calc(var(--canvas-x) + 12px);
+}
+#game-container:not(.mobile-mode) #journal-panel {
+  bottom: calc(var(--canvas-y) + 100px);
+  left: calc(var(--canvas-x) + 12px);
+  width: min(330px, calc(var(--canvas-w) - 24px));
+  max-height: calc(var(--canvas-h) - 130px);
+}
+#game-container:not(.mobile-mode) #cutscene-dialog,
+#game-container:not(.mobile-mode) #cutscene-title-overlay,
+#game-container:not(.mobile-mode) #cutscene-fade-overlay,
+#game-container:not(.mobile-mode) #cutscene-overlay {
+  inset: var(--canvas-y) var(--canvas-x);
+}
 #game-container:not(.mobile-mode) #cutscene-skip-button,
 #game-container:not(.mobile-mode) #banter-skip-button {
   top: calc(var(--canvas-y) + 12px);
