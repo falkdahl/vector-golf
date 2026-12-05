@@ -257,6 +257,44 @@ function readSaveSlotCourses(slot) {
     return [];
   }
 }
+function readSaveSlotData(key, slot) {
+  try {
+    const raw = localStorage.getItem(getSaveSlotStorageKey(key, slot));
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.warn(`could not read save slot ${slot} data`, e);
+    return null;
+  }
+}
+function getSaveSlotSubtitle(slot, coursesForSlot) {
+  const bossState = readSaveSlotData(BOSS_DEFEATED_KEY, slot);
+  if (bossState && bossState.version === 1 && bossState.defeated === true) {
+    return "Daily Mulligan";
+  }
+
+  const stages = coursesForSlot
+    .filter((course) => course && (STAGES.includes(course.holeCount) || course.holeCount === 3))
+    .sort((a, b) => {
+      const aStage = a.holeCount === 3 ? 4 : a.holeCount;
+      const bStage = b.holeCount === 3 ? 4 : b.holeCount;
+      return STAGES.indexOf(aStage) - STAGES.indexOf(bStage);
+    });
+  const nextCourse = stages.find((course) => {
+    const holeCount = course.holeCount === 3 ? 4 : course.holeCount;
+    return isStageUnlocked(coursesForSlot, holeCount) &&
+      !(typeof course.bestTotal === "number" && Number.isFinite(course.bestTotal));
+  });
+  if (nextCourse) return nextCourse.name || `${nextCourse.holeCount} Holes`;
+
+  const cutsceneState = readSaveSlotData(cutsceneSeenKey, slot);
+  if (cutsceneState && cutsceneState.version === 1 && Array.isArray(cutsceneState.seen) &&
+      cutsceneState.seen.includes("end-18-hole")) {
+    return "Dimension-Y";
+  }
+
+  const latestCourse = stages[stages.length - 1];
+  return latestCourse ? (latestCourse.name || `${latestCourse.holeCount} Holes`) : "The Proving Grounds";
+}
 function renderSaveSlotChoices() {
   const list = document.getElementById("save-slot-list");
   if (!list) return;
@@ -276,22 +314,7 @@ function renderSaveSlotChoices() {
     if (!hasData) {
       summary.textContent = "New Game";
     } else {
-      const cleared = coursesForSlot
-        .filter((course) => course && STAGES.includes(course.holeCount) && course.bestTotal !== null &&
-          course.bestTotal !== undefined && Number.isFinite(Number(course.bestTotal)))
-        .sort((a, b) => STAGES.indexOf(a.holeCount) - STAGES.indexOf(b.holeCount));
-      if (cleared.length) {
-        summary.classList.add("save-slot-scores");
-        for (const course of cleared) {
-          const score = document.createElement("span");
-          score.className = "save-slot-score";
-          const courseName = course.name || `${course.holeCount} holes`;
-          score.textContent = `${courseName}: ${Math.floor(Number(course.bestTotal))}`;
-          summary.appendChild(score);
-        }
-      } else {
-        summary.textContent = "No courses cleared";
-      }
+      summary.textContent = getSaveSlotSubtitle(slot, coursesForSlot);
     }
     choose.append(heading, summary);
     choose.addEventListener("click", () => launchSaveSlot(slot));

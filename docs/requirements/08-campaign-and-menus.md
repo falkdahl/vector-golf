@@ -9,7 +9,7 @@
 
 ## 1. Save slots, storage keys & payload
 
-- After the boot splash's `Click to continue` gesture, show a save selector over the same splash before the main menu. It contains exactly three slots, styled like the main-menu course buttons, matching their width and first-row position without a panel background/border or heading. Empty slots say `New Game`; occupied slots list records only for cleared courses (locked courses never appear) and have an accessible trash-can delete action.
+- After the boot splash's `Click to continue` gesture, show a save selector over the same splash before the main menu. It contains exactly three slots, styled like the main-menu course buttons, matching their width and first-row position without a panel background/border or heading. Empty slots say `New Game`; occupied slots show only the next unlocked course without a high score. After the Dimension-Y boss is defeated, show `Daily Mulligan` even if today's course has a score. Slots have an accessible trash-can delete action.
 - Selecting an empty slot starts a fresh campaign using `DEFAULT_CAMPAIGN_SEED`; selecting a populated slot activates that profile and preserves the existing auto-resume behavior for an in-progress run. Profile-scoped storage keys use the `golfVectorField.saveSlotN.` prefix. Campaign courses, run progress, daily course/boss state, journal, progression/loadout, cutscene history, and banter history are isolated by slot. Audio preferences remain global.
 - Deleting a slot requires an `Are you sure` confirmation and removes all local-storage keys belonging to that slot without changing other slots or global audio preferences. Legacy unscoped game data migrates into slot 1 when the selector is first opened.
 
@@ -54,7 +54,7 @@
 
 ## Acceptance
 
-- [ ] Boot click opens three main-menu-styled save slots over the splash; empty slots say `New Game`; occupied slots show only cleared-course records and offer confirmed trash-can deletion.
+- [ ] Boot click opens three main-menu-styled save slots over the splash; empty slots say `New Game`; occupied slots show only the next unlocked unscored course (or `Daily Mulligan` after the boss is defeated) and offer confirmed trash-can deletion.
 - [ ] New slot uses `DEFAULT_CAMPAIGN_SEED`; deleting a slot removes only that slot's data; profiles are isolated and legacy data migrates to slot 1.
 - [ ] After choosing a slot, fresh profile: splash, no seed controls, tutorial-only course (`Adjective Noun`, holeCount 4), 6/9/18 locked; clearing unlocks next deterministically; names unique.
 - [ ] New campaigns always use `DEFAULT_CAMPAIGN_SEED`; existing campaigns retain their persisted seed when resumed.

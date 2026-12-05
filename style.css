@@ -694,12 +694,6 @@ body {
   -webkit-text-stroke: 1px rgba(0,0,0,0.45);
   paint-order: stroke fill;
 }
-.save-slot-scores {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.save-slot-score { display: block; }
 .save-slot-delete {
   position: absolute;
   top: 50%;
