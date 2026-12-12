@@ -4,10 +4,21 @@ import { drawnBallCircle } from "./physics.js";
 
 let canvasW = 1280;
 let canvasH = 720;
+let canvasViewW = canvasW;
+let canvasViewOffsetX = 0;
 
-export function setCanvasSize(w, h) {
+export function setCanvasSize(w, h, viewWidth = w, viewOffsetX = (viewWidth - w) / 2) {
+  const nextViewWidth = Math.max(w, Number(viewWidth) || w);
+  const nextViewOffsetX = Number.isFinite(Number(viewOffsetX))
+    ? Number(viewOffsetX)
+    : (nextViewWidth - w) / 2;
+  const viewChanged = canvasW !== w || canvasH !== h ||
+    canvasViewW !== nextViewWidth || canvasViewOffsetX !== nextViewOffsetX;
   canvasW = w;
   canvasH = h;
+  canvasViewW = nextViewWidth;
+  canvasViewOffsetX = nextViewOffsetX;
+  if (viewChanged) invalidateCourseStaticCache();
 }
 
 // Mobile render quality: phones skip canvas shadow passes (software-rasterized,
@@ -32,7 +43,7 @@ const mobileShadowsOff = (function () { try { return isMobileRender(); } catch {
 // --- Course static buffer (single-canvas blit) ---
 // Sliding window: at most 2 terrain bitmaps (current hole + next hole).
 // Play is strictly sequential (N -> N+1), so whole-course caching is pure
-// waste: 2 x 1280x720x4B ~= 7MB mobile (dpr 1), ~= 28MB desktop (dpr 2).
+// waste: 2 x 1600x720x4B ~= 9MB mobile (dpr 1), ~= 37MB desktop (dpr 2).
 // The next hole is prebuilt in the background while the current hole is
 // played; a speedrun that beats the prebuild pays one single-hole render
 // under the loading cover. The per-frame path blits whatever is ready and
@@ -61,7 +72,7 @@ export function invalidateCourseStaticCache() {
 }
 // First-hole pre-warm cache: one terrain bitmap per course (hole 0 only),
 // rendered from the main menu so every course button starts instantly.
-// Bounded LRU (4 entries mobile ≈ 14MB, 2 desktop) — adopting into the window
+// Bounded LRU (4 entries mobile ≈ 18MB, 2 desktop) — adopting into the window
 // shares the canvas by reference, so a played course costs no extra memory.
 let firstHoleCache = new Map(); // courseKey -> { canvas, dpr, lastUsed }
 let firstHoleSerial = 0;
@@ -140,11 +151,11 @@ export function renderHoleStaticCanvas(level, dpr) {
   let c = null;
   try { c = document.createElement('canvas'); } catch { return null; }
   try {
-    c.width = Math.round(canvasW * dd);
+    c.width = Math.round(canvasViewW * dd);
     c.height = Math.round(canvasH * dd);
     const sctx = c.getContext('2d');
     sctx.setTransform(dd, 0, 0, dd, 0, 0);
-    try { drawTerrainZones(sctx, level, canvasW, canvasH); } catch {}
+    try { drawTerrainZones(sctx, level, canvasViewW, canvasH, -canvasViewOffsetX); } catch {}
   } catch {}
   return c;
 }
@@ -181,20 +192,43 @@ export function evictCourseHolesExcept(keep) {
     }
   } catch {}
 }
-export function drawCourseStaticImage(ctx, index) {
-  const img = getCourseStaticImage(index);
-  if (!img || !img.width) return false;
+function drawLogicalBufferCentered(ctx, source) {
+  const dst = ctx && ctx.canvas;
+  if (!source || !source.width || !dst || !dst.height) return false;
+  const scale = dst.height / canvasH;
+  const width = canvasW * scale;
+  const height = canvasH * scale;
+  const left = (dst.width - width) / 2;
   try {
-    const dst = ctx && ctx.canvas;
-    const dw = (dst && dst.width) ? dst.width : img.width;
-    const dh = (dst && dst.height) ? dst.height : img.height;
     ctx.save();
     try { ctx.setTransform(1, 0, 0, 1, 0, 0); } catch {}
     try { ctx.imageSmoothingEnabled = true; } catch {}
-    ctx.drawImage(img, 0, 0, dw, dh);
+    ctx.drawImage(source, 0, 0, source.width, source.height, left, 0, width, height);
     ctx.restore();
     return true;
-  } catch { try { ctx.restore(); } catch {} return false; }
+  } catch {
+    try { ctx.restore(); } catch {}
+    return false;
+  }
+}
+function drawViewBuffer(ctx, source) {
+  const dst = ctx && ctx.canvas;
+  if (!source || !source.width || !dst || !dst.height) return false;
+  try {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(source, 0, 0, dst.width, dst.height);
+    ctx.restore();
+    return true;
+  } catch {
+    try { ctx.restore(); } catch {}
+    return false;
+  }
+}
+export function drawCourseStaticImage(ctx, index) {
+  const img = getCourseStaticImage(index);
+  return drawViewBuffer(ctx, img);
 }
 
 // --- Hole overlay (trees/bricks + hole/flag, transparent) ---
@@ -224,18 +258,7 @@ export function renderHoleOverlay(level, dpr, sig) {
   } catch { return false; }
 }
 export function drawHoleOverlay(ctx) {
-  if (!holeOverlayCanvas || !holeOverlayCanvas.width) return false;
-  try {
-    const dst = ctx && ctx.canvas;
-    const dw = (dst && dst.width) ? dst.width : holeOverlayCanvas.width;
-    const dh = (dst && dst.height) ? dst.height : holeOverlayCanvas.height;
-    ctx.save();
-    try { ctx.setTransform(1, 0, 0, 1, 0, 0); } catch {}
-    try { ctx.imageSmoothingEnabled = true; } catch {}
-    ctx.drawImage(holeOverlayCanvas, 0, 0, dw, dh);
-    ctx.restore();
-    return true;
-  } catch { try { ctx.restore(); } catch {} return false; }
+  return drawLogicalBufferCentered(ctx, holeOverlayCanvas);
 }
 
 // --- Static scenery cache (obstacles + hole + treasures) ---
@@ -265,14 +288,7 @@ export function renderStaticScenery(level, treasures, dpr) {
   return true;
 }
 export function drawStaticScenery(ctx) {
-  if (!staticCanvas || !staticCanvas.width) return false;
-  try {
-    ctx.save();
-    try { ctx.setTransform(1, 0, 0, 1, 0, 0); } catch {}
-    ctx.drawImage(staticCanvas, 0, 0);
-    ctx.restore();
-    return true;
-  } catch { try { ctx.restore(); } catch {} return false; }
+  return drawLogicalBufferCentered(ctx, staticCanvas);
 }
 export function invalidateStaticScenery() { staticSig = null; }
 
@@ -346,7 +362,7 @@ export function drawBackground(ctx, width, height, mode = 'terrain', level = nul
   ctx.fillRect(0, 0, width, height);
 }
 
-export function drawTerrainZones(ctx, level, width, height) {
+export function drawTerrainZones(ctx, level, width, height, worldOffsetX = 0) {
   if (!level || !level.terrain) {
     ctx.fillStyle = "#3a9d23";
     ctx.fillRect(0, 0, width, height);
@@ -366,7 +382,7 @@ export function drawTerrainZones(ctx, level, width, height) {
     for (let x = 0; x < width; x += block) {
       const cx = x + block / 2;
       const cy = y + block / 2;
-      const zone = terrainZoneAt(cx, cy, level);
+      const zone = terrainZoneAt(cx + worldOffsetX, cy, level);
       let color;
       if (zone === 'green') color = TERRAIN_COLORS.green;
       else if (zone === 'fairway') color = TERRAIN_COLORS.fairway;

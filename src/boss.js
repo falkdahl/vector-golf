@@ -2058,17 +2058,12 @@ function exposeDebug() {
   };
 }
 
-export function renderBoss(ctx, width = LOGICAL_W, height = LOGICAL_H, dpr = 1) {
+export function renderBoss(ctx, width = LOGICAL_W, height = LOGICAL_H, dpr = 1, viewOffsetX = 0, viewWidth = width + viewOffsetX * 2) {
   if (!active || !state || !ctx) return;
   const d = Number(dpr) || 1;
-  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.setTransform(d, 0, 0, d, viewOffsetX * d, 0);
 
-  try {
-    ctx.drawImage(ensureArenaCache(width, height, d), 0, 0, width, height);
-  } catch {
-    ctx.clearRect(0, 0, width, height);
-    drawArena(ctx, width, height);
-  }
+  drawBossArena(ctx, height, d, viewWidth, viewOffsetX);
   drawAsteroids(ctx);
   drawTelegraph(ctx);
 
@@ -2188,26 +2183,40 @@ function drawDebugHitboxes(ctx) {
   ctx.restore();
 }
 
-function ensureArenaCache(width, height, dpr) {
+function drawBossArena(ctx, height, dpr, viewWidth, viewOffsetX) {
+  ctx.save();
+  try {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(ensureArenaCache(viewWidth, height, dpr, viewOffsetX), 0, 0, viewWidth, height);
+  } catch {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawArena(ctx, viewWidth, height, viewOffsetX);
+  } finally {
+    ctx.restore();
+  }
+}
+
+function ensureArenaCache(width, height, dpr, viewOffsetX) {
   const d = Math.max(1, Number(dpr) || 1);
-  const key = `${width}x${height}@${d.toFixed(2)}`;
+  const key = `${width}x${height}@${d.toFixed(2)}+${viewOffsetX.toFixed(3)}`;
   if (arenaCache && arenaCacheKey === key) return arenaCache;
   const off = document.createElement("canvas");
   off.width = Math.max(1, Math.round(width * d));
   off.height = Math.max(1, Math.round(height * d));
   const offCtx = off.getContext("2d");
   offCtx.setTransform(d, 0, 0, d, 0, 0);
-  drawArena(offCtx, width, height);
+  drawArena(offCtx, width, height, viewOffsetX);
   arenaCache = off;
   arenaCacheKey = key;
   return off;
 }
 
-function drawArena(ctx, width, height) {
+function drawArena(ctx, width, height, viewOffsetX = 0) {
   const a = stage.arena;
+  const arenaCx = a.cx + viewOffsetX;
 
   // Deep void backdrop.
-  const bg = ctx.createRadialGradient(a.cx, a.cy, 80, a.cx, a.cy, Math.max(width, height) * 0.72);
+  const bg = ctx.createRadialGradient(arenaCx, a.cy, 80, arenaCx, a.cy, Math.max(width, height) * 0.72);
   bg.addColorStop(0, "#141027");
   bg.addColorStop(0.55, "#090814");
   bg.addColorStop(1, "#030308");
@@ -2228,7 +2237,7 @@ function drawArena(ctx, width, height) {
   // Soft purple haze hugging the platform so the mist reads as a glow rather
   // than a hard band.
   ctx.save();
-  ctx.translate(a.cx, a.cy);
+  ctx.translate(arenaCx, a.cy);
   ctx.scale(1, a.ry / a.rx);
   const haze = ctx.createRadialGradient(0, 0, a.rx * 0.78, 0, 0, a.rx * 1.18);
   haze.addColorStop(0, "rgba(120, 60, 200, 0)");
@@ -2244,8 +2253,8 @@ function drawArena(ctx, width, height) {
   const block = 4;
   const mistBlocks = 16;
   const pad = block * (mistBlocks + 2);
-  const bx0 = Math.max(0, Math.floor((a.cx - a.rx - pad) / block) * block);
-  const bx1 = Math.min(width, Math.ceil((a.cx + a.rx + pad) / block) * block);
+  const bx0 = Math.max(0, Math.floor((arenaCx - a.rx - pad) / block) * block);
+  const bx1 = Math.min(width, Math.ceil((arenaCx + a.rx + pad) / block) * block);
   const by0 = Math.max(0, Math.floor((a.cy - a.ry - pad) / block) * block);
   const by1 = Math.min(height, Math.ceil((a.cy + a.ry + pad) / block) * block);
 
@@ -2257,7 +2266,7 @@ function drawArena(ctx, width, height) {
   const invMin = 1 / Math.min(a.rx, a.ry);
   const mistSpan = (block * mistBlocks) * invMin;
   const shadow = {
-    cx: a.cx + 190,
+    cx: arenaCx + 190,
     cy: a.cy + a.ry + 120,
     rx: a.rx * 0.92,
     ry: a.ry * 1.02
@@ -2272,14 +2281,15 @@ function drawArena(ctx, width, height) {
     for (let x = bx0; x < bx1; x += block) {
       const cx = x + block / 2;
       const cy = y + block / 2;
-      const ndx = (cx - a.cx) / a.rx;
+      const worldX = cx - viewOffsetX;
+      const ndx = (cx - arenaCx) / a.rx;
       const ndy = (cy - a.cy) / a.ry;
       const ang = Math.atan2(ndy, ndx);
       const wobble =
         0.018 * Math.sin(ang * 5 + 0.7) +
         0.012 * Math.sin(ang * 11 + 2.1) +
         0.006 * Math.sin(ang * 19 + 4.3);
-      const grain = (hash(cx, cy) - 0.5) * 0.006;
+      const grain = (hash(worldX, cy) - 0.5) * 0.006;
       const d = Math.sqrt(ndx * ndx + ndy * ndy) + wobble + grain;
 
       if (d <= 1) {
@@ -2297,7 +2307,7 @@ function drawArena(ctx, width, height) {
       } else if (d <= 1 + mistSpan) {
         // Purple out-of-bounds mist, fading outward with soft wispy variation.
         const t = Math.min(1, (d - 1) / mistSpan);
-        const n = hash(cx * 1.7 + 11, cy * 1.3 + 7);
+        const n = hash(worldX * 1.7 + 11, cy * 1.3 + 7);
         const wisp = 0.6 + 0.4 * Math.sin(ang * 4 + t * 7 + 1.3);
         const alpha = (1 - t) * (0.22 + 0.26 * n) * wisp;
         const r = Math.round(150 - 70 * t);

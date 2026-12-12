@@ -1673,7 +1673,7 @@ function effDPR() {
   } catch {}
   return dpr;
 }
-export function renderCutscene(bgCtx, fgCtx, W, H) {
+export function renderCutscene(bgCtx, fgCtx, W, H, viewOffsetX = 0) {
   if (!active) return;
   const data = active.data;
   const contentElapsed = getContentElapsed();
@@ -1682,7 +1682,13 @@ export function renderCutscene(bgCtx, fgCtx, W, H) {
   // --- BG canvas ---
   if (bgCtx) {
     bgCtx.save();
-    try { bgCtx.setTransform(dpr,0,0,dpr,0,0); } catch {}
+    bgCtx.setTransform(1,0,0,1,0,0);
+    bgCtx.clearRect(0,0,bgCtx.canvas.width,bgCtx.canvas.height);
+    try { bgCtx.setTransform(dpr,0,0,dpr,viewOffsetX*dpr,0); } catch {}
+    bgCtx.beginPath();
+    bgCtx.rect(0,0,W,H);
+    bgCtx.clip();
+    bgCtx.beginPath();
     bgCtx.clearRect(0,0,W,H);
     // draw background with camera transform
     bgCtx.save();
@@ -1716,7 +1722,13 @@ export function renderCutscene(bgCtx, fgCtx, W, H) {
   // --- FG canvas (characters) ---
   if (fgCtx) {
     fgCtx.save();
-    try { fgCtx.setTransform(dpr,0,0,dpr,0,0); } catch {}
+    fgCtx.setTransform(1,0,0,1,0,0);
+    fgCtx.clearRect(0,0,fgCtx.canvas.width,fgCtx.canvas.height);
+    try { fgCtx.setTransform(dpr,0,0,dpr,viewOffsetX*dpr,0); } catch {}
+    fgCtx.beginPath();
+    fgCtx.rect(0,0,W,H);
+    fgCtx.clip();
+    fgCtx.beginPath();
     fgCtx.clearRect(0,0,W,H);
     fgCtx.save();
     fgCtx.translate(-cam.x, -cam.y);

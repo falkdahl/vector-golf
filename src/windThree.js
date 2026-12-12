@@ -106,6 +106,8 @@ export function setWindHiddenZones(zones) {
 let containerEl = null;
 let canvasEl = null;
 let canvasResizeObserver = null;
+let windViewWidth = LOGICAL_W;
+let windViewOffsetX = 0;
 
 function getRespawnPositionPreferInside() {
   // Spread control: respawn into the emptiest map region so streaks stay
@@ -124,7 +126,8 @@ function getRespawnPositionPreferInside() {
 const SPREAD_COLS = 8;
 const SPREAD_ROWS = 5;
 function cellOf(x, y) {
-  const cx = Math.max(0, Math.min(SPREAD_COLS - 1, Math.floor(x / LOGICAL_W * SPREAD_COLS)));
+  const viewX = (x + windViewOffsetX) / windViewWidth;
+  const cx = Math.max(0, Math.min(SPREAD_COLS - 1, Math.floor(viewX * SPREAD_COLS)));
   const cy = Math.max(0, Math.min(SPREAD_ROWS - 1, Math.floor(y / LOGICAL_H * SPREAD_ROWS)));
   return cy * SPREAD_COLS + cx;
 }
@@ -145,7 +148,7 @@ function pickSpreadCell() {
 function posInCell(c) {
   const cx = c % SPREAD_COLS, cy = (c / SPREAD_COLS) | 0;
   return {
-    x: (cx + Math.random()) / SPREAD_COLS * LOGICAL_W,
+    x: (cx + Math.random()) / SPREAD_COLS * windViewWidth - windViewOffsetX,
     y: (cy + Math.random()) / SPREAD_ROWS * LOGICAL_H,
   };
 }
@@ -262,7 +265,7 @@ function createStreaks() {
 }
 
 function toNDC(x, y) {
-  return [(x / LOGICAL_W) * 2 - 1, 1 - (y / LOGICAL_H) * 2];
+  return [((x + windViewOffsetX) / windViewWidth) * 2 - 1, 1 - (y / LOGICAL_H) * 2];
 }
 
 function updateStreakGeometry() {
@@ -298,7 +301,7 @@ function updateStreakGeometry() {
       const wBody = 0.15 + 0.85 * smoothstep(0, 0.45, t);
       const wHead = 1 - 0.45 * smoothstep(0.9, 1, t);
       const w = st.width * wBody * wHead;
-      const ox = nx * (w / 2) / (LOGICAL_W / 2);
+      const ox = nx * w / windViewWidth;
       const oy = ny * (w / 2) / (LOGICAL_H / 2);
       const [ndcX, ndcY] = toNDC(cx, cy);
       const vi = (base + n * 2) * 3;
@@ -367,8 +370,8 @@ export function initWindOverlay(container) {
   streakMesh = st.mesh;
   scene.add(streakMesh);
   resizeWindOverlay();
-  // Keep the WebGL buffer matched to the wind canvas's displayed 16:9 box
-  // whenever it changes (entering/leaving fullscreen, orientation, resize).
+  // Keep the WebGL buffer matched to the expanded canvas frame (fullscreen,
+  // orientation, and viewport resize).
   // The one-shot fullscreenchange resize can measure a stale/zero box mid
   // transition, which left the buffer wrong until the next fullscreen toggle;
   // observing the element itself settles it once the layout is final.
@@ -390,8 +393,8 @@ export function resizeWindOverlay() {
     containerEl = document.getElementById('game-container');
   }
   const dpr = effectiveWindDPR();
-  // Size the WebGL buffer to the wind canvas's own (centered 16:9) displayed
-  // box, not the full-viewport container, so streaks are never stretched.
+  // Expand wind streak coverage into the additional view while the sampled
+  // vector field remains clamped to the original gameplay bounds.
   const target = canvasEl || containerEl || document.getElementById('game-container');
   if (!target || !renderer) return;
   const rect = target.getBoundingClientRect();
@@ -399,8 +402,13 @@ export function resizeWindOverlay() {
   // reports an empty rect, and a 0-size buffer renders nothing (observed as
   // "wind missing on initial fullscreen"). Keep the last good size instead.
   if (!(rect.width > 0) || !(rect.height > 0)) return;
+  const previousViewWidth = windViewWidth;
+  windViewWidth = Math.max(LOGICAL_W, Math.min(LOGICAL_W * 20 / 16, LOGICAL_H * rect.width / rect.height));
+  windViewOffsetX = (windViewWidth - LOGICAL_W) / 2;
   renderer.setSize(rect.width, rect.height, false);
   renderer.setPixelRatio(dpr);
+  renderer.setScissorTest(false);
+  if (Math.abs(previousViewWidth - windViewWidth) > 0.5) resetWindStreaks();
   if (uniforms) {
     uniforms.uResolution.value.set(rect.width * dpr, rect.height * dpr);
   }
@@ -434,7 +442,9 @@ export function updateWindUniforms(dt, getWindAt) {
     s.hx += s.dx * speed * step;
     s.hy += s.dy * speed * step;
     s.age += step;
-    const out = s.hx < -STREAK_SPAWN_MARGIN || s.hx > LOGICAL_W + STREAK_SPAWN_MARGIN ||
+    const minViewX = -windViewOffsetX;
+    const maxViewX = LOGICAL_W + windViewOffsetX;
+    const out = s.hx < minViewX - STREAK_SPAWN_MARGIN || s.hx > maxViewX + STREAK_SPAWN_MARGIN ||
       s.hy < -STREAK_SPAWN_MARGIN || s.hy > LOGICAL_H + STREAK_SPAWN_MARGIN;
     if (s.age >= s.maxAge || out) {
       spawnStreak(s, getWindAt);
@@ -524,8 +534,8 @@ export function resetWindStreaks() {
       } catch {}
       bx -= bdx * BACKSTEP;
       by -= bdy * BACKSTEP;
-      if (bx < -STREAK_SPAWN_MARGIN) bx = -STREAK_SPAWN_MARGIN;
-      else if (bx > LOGICAL_W + STREAK_SPAWN_MARGIN) bx = LOGICAL_W + STREAK_SPAWN_MARGIN;
+      if (bx < -windViewOffsetX - STREAK_SPAWN_MARGIN) bx = -windViewOffsetX - STREAK_SPAWN_MARGIN;
+      else if (bx > LOGICAL_W + windViewOffsetX + STREAK_SPAWN_MARGIN) bx = LOGICAL_W + windViewOffsetX + STREAK_SPAWN_MARGIN;
       if (by < -STREAK_SPAWN_MARGIN) by = -STREAK_SPAWN_MARGIN;
       else if (by > LOGICAL_H + STREAK_SPAWN_MARGIN) by = LOGICAL_H + STREAK_SPAWN_MARGIN;
       s.nodes[n * 2] = bx;

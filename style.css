@@ -30,10 +30,8 @@ body {
   position: relative;
   /* Fill the viewport in every mode (windowed, F11, mobile ⛶, installed PWA).
      vh fallback first, then dvh so the full height stays visible under mobile
-     browser chrome (address bar / nav bar) when not fullscreen. The playable
-     16:9 area is a centered contain box drawn by the canvases; the surrounding
-     area is painted the out-of-bounds (OB) grey so the level blends seamlessly
-     instead of showing black letterbox bars. */
+     browser chrome (address bar / nav bar) when not fullscreen. The logical
+     16:9 playfield stays centered while #game can show extra OB area up to 20:9. */
   width: 100vw;
   width: 100dvw;
   height: 100vh;
@@ -44,25 +42,44 @@ body {
   flex-shrink: 0;
   overflow: hidden;
   background: #2E2E2E;
-  /* Centered 16:9 "contain" box dimensions, shared with the in-game chrome so
-     the HUD / hamburger / retry can be anchored to the canvas instead of the
-     letterboxed container. */
-  --canvas-w: min(100vw, calc(100vh * 16 / 9));
-  --canvas-h: min(100vh, calc(100vw * 9 / 16));
-  --canvas-w: min(100dvw, calc(100dvh * 16 / 9));
-  --canvas-h: min(100dvh, calc(100dvw * 9 / 16));
-  --canvas-x: max(0px, calc((100dvw - var(--canvas-w)) / 2));
-  --canvas-y: max(0px, calc((100dvh - var(--canvas-h)) / 2));
+  /* Shared expanded view box for the canvases, HUD, and viewport-aligned UI. */
+  --view-w: min(100vw, calc(100vh * 20 / 9));
+  --view-h: min(100vh, calc(100vw * 9 / 16));
+  --view-w: min(100dvw, calc(100dvh * 20 / 9));
+  --view-h: min(100dvh, calc(100dvw * 9 / 16));
+  --view-x: max(0px, calc((100dvw - var(--view-w)) / 2));
+  --view-y: max(0px, calc((100dvh - var(--view-h)) / 2));
+  --playfield-w: min(100vw, calc(100vh * 16 / 9));
+  --playfield-h: min(100vh, calc(100vw * 9 / 16));
+  --playfield-w: min(100dvw, calc(100dvh * 16 / 9));
+  --playfield-h: min(100dvh, calc(100dvw * 9 / 16));
+  --playfield-x: max(0px, calc((100dvw - var(--playfield-w)) / 2));
+  --playfield-y: max(0px, calc((100dvh - var(--playfield-h)) / 2));
+  --playfield-gutter-x: max(0px, calc((var(--view-w) - var(--playfield-w)) / 2));
 }
 
-#game-container canvas {
-  /* Centered 16:9 "contain" box: the whole logical level is always visible and
-     undistorted; leftover space is the OB-coloured container background. */
+#game-container::before {
+  content: "";
   position: absolute;
   top: 50%;
   left: 50%;
-  width: min(100vw, calc(100vh * 16 / 9));
-  width: min(100dvw, calc(100dvh * 16 / 9));
+  width: min(100vw, calc(100vh * 20 / 9));
+  width: min(100dvw, calc(100dvh * 20 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  height: min(100dvh, calc(100dvw * 9 / 16));
+  transform: translate(-50%, -50%);
+  background: #2E2E2E;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#game-container canvas {
+  /* Shared centered frame; canvas backing stores track the 16:9-to-20:9 view. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(100vw, calc(100vh * 20 / 9));
+  width: min(100dvw, calc(100dvh * 20 / 9));
   height: min(100vh, calc(100vw * 9 / 16));
   height: min(100dvh, calc(100dvw * 9 / 16));
   max-width: none;
@@ -124,7 +141,7 @@ body {
 
 #bg-canvas {
   z-index: 1;
-  background: #3a9d23;
+  background: transparent;
   pointer-events: none;
 }
 #parallax-scene:not(.hidden) ~ #bg-canvas {
@@ -142,7 +159,7 @@ body {
   box-shadow: none !important;
 }
 
-#game {
+#game-container #game {
   z-index: 3;
   background: transparent;
   pointer-events: auto;
@@ -478,16 +495,13 @@ body {
 }
 #main-menu-overlay.hidden { display: none; }
 
-/* Match the menu chrome frame to the splash bounds (16:9 through 20:9), so
-   the hamburger and logo stay aligned with the art on wide viewports. */
+/* Match menu chrome to the shared expanded view so its controls follow the art. */
 #main-menu-canvas-frame {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: min(100vw, calc(100vh * 20 / 9));
-  width: min(100dvw, calc(100dvh * 20 / 9));
-  height: min(100vh, calc(100vw * 9 / 16));
-  height: min(100dvh, calc(100dvw * 9 / 16));
+  width: var(--view-w);
+  height: var(--view-h);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -2372,29 +2386,27 @@ body {
 }
 #mobile-menu-button { left: 12px; }
 #mobile-reset-button { left: 64px; }
-/* Non-mobile: anchor the in-game HUD and corner buttons to the centered 16:9
-   canvas box so they overlay the canvas rather than the letterbox area. On
-   mobile the existing full-viewport / safe-area layout is kept. */
-#game-container:not(.mobile-mode) #hud {
-  top: var(--canvas-y);
-  left: var(--canvas-x);
-  right: var(--canvas-x);
+/* Non-mobile: anchor the HUD and edge controls to the expanded canvas view. */
+#game-container #hud {
+  top: var(--view-y);
+  left: var(--view-x);
+  right: var(--view-x);
 }
 #game-container:not(.mobile-mode) #mobile-menu-button {
-  top: calc(var(--canvas-y) + 36px);
-  left: calc(var(--canvas-x) + 12px);
+  top: calc(var(--view-y) + 36px);
+  left: calc(var(--view-x) + 12px);
 }
 #game-container:not(.mobile-mode) #mobile-reset-button {
-  top: calc(var(--canvas-y) + 36px);
-  left: calc(var(--canvas-x) + 64px);
+  top: calc(var(--view-y) + 36px);
+  left: calc(var(--view-x) + 64px);
 }
 #game-container:not(.mobile-mode) #bottom-bar {
-  bottom: calc(var(--canvas-y) + 12px);
-  max-width: min(96%, calc(var(--canvas-w) - 24px));
+  bottom: calc(var(--view-y) + 12px);
+  max-width: min(96%, calc(var(--view-w) - 24px));
 }
 #game-container:not(.mobile-mode) #journal-wrapper {
-  bottom: calc(var(--canvas-y) + 12px);
-  left: calc(var(--canvas-x) + 12px);
+  bottom: calc(var(--view-y) + 12px);
+  left: calc(var(--view-x) + 12px);
 }
 #game-container:not(.mobile-mode) #golfbag-wrapper {
   clip-path: inset(-12px);
@@ -2403,21 +2415,33 @@ body {
   clip-path: inset(-12px);
 }
 #game-container:not(.mobile-mode) #journal-panel {
-  bottom: calc(var(--canvas-y) + 100px);
-  left: calc(var(--canvas-x) + 12px);
-  width: min(330px, calc(var(--canvas-w) - 24px));
-  max-height: calc(var(--canvas-h) - 130px);
+  bottom: calc(var(--view-y) + 100px);
+  left: calc(var(--view-x) + 12px);
+  width: min(330px, calc(var(--view-w) - 24px));
+  max-height: calc(var(--view-h) - 130px);
 }
-#game-container:not(.mobile-mode) #cutscene-dialog,
-#game-container:not(.mobile-mode) #cutscene-title-overlay,
-#game-container:not(.mobile-mode) #cutscene-fade-overlay,
-#game-container:not(.mobile-mode) #cutscene-overlay {
-  inset: calc(var(--canvas-y) - 1px) calc(var(--canvas-x) - 1px);
+#game-container #cutscene-dialog,
+#game-container #cutscene-title-overlay,
+#game-container #cutscene-fade-overlay,
+#game-container #cutscene-overlay {
+  inset: calc(var(--playfield-y) - 1px) calc(var(--playfield-x) - 1px);
 }
-#game-container:not(.mobile-mode) #cutscene-skip-button,
+#game-container #cutscene-skip-button {
+  top: calc(var(--view-y) + max(12px, calc(env(safe-area-inset-top, 0px) + 8px)));
+  right: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-right, 0px) + 16px)));
+}
 #game-container:not(.mobile-mode) #banter-skip-button {
-  top: calc(var(--canvas-y) + 12px);
-  right: calc(var(--canvas-x) + 24px);
+  top: calc(var(--view-y) + 12px);
+  right: calc(var(--view-x) + 24px);
+}
+#game-container.cutscene-active {
+  background: #000;
+}
+#game-container.cutscene-active::before {
+  background: #000;
+}
+#game-container.cutscene-active #wind-canvas {
+  clip-path: inset(0 var(--playfield-gutter-x));
 }
 /* 12-mobile perf: no backdrop blur on phones (compositor cost); flat fill instead. */
 #game-container.mobile-mode #golfbag-container,
@@ -2436,11 +2460,11 @@ body {
 /* 12-mobile safe-area margins for edge-anchored chrome (desktop layout unchanged). */
 #game-container.mobile-mode #mobile-menu-button {
   left: 24px;
-  left: max(24px, calc(env(safe-area-inset-left, 0px) + 16px));
+  left: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-left, 0px) + 16px)));
 }
 #game-container.mobile-mode #mobile-reset-button {
   left: 76px;
-  left: calc(max(24px, calc(env(safe-area-inset-left, 0px) + 16px)) + 52px);
+  left: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-left, 0px) + 16px)) + 52px);
 }
 #game-container.mobile-mode #main-menu-overlay #help-button {
   top: 16px;
@@ -2456,15 +2480,15 @@ body {
   bottom: 24px;
   bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 16px));
   left: 24px;
-  left: max(24px, calc(env(safe-area-inset-left, 0px) + 16px));
+  left: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-left, 0px) + 16px)));
 }
 #game-container.mobile-mode #journal-panel {
   left: 24px;
-  left: max(24px, calc(env(safe-area-inset-left, 0px) + 16px));
+  left: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-left, 0px) + 16px)));
 }
 #mobile-fullscreen-button {
   right: 24px;
-  right: max(24px, calc(env(safe-area-inset-right, 0px) + 16px));
+  right: calc(var(--view-x) + max(24px, calc(env(safe-area-inset-right, 0px) + 16px)));
   font-size: 18px;
   z-index: 15;
 }

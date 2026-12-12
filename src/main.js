@@ -117,6 +117,29 @@ let canvas;
 let ctx;
 let bgCanvas;
 let bgCtx;
+let canvasViewWidth = LOGICAL_W;
+let canvasViewOffsetX = 0;
+
+function updateCanvasView() {
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) return;
+  canvasViewWidth = Math.max(LOGICAL_W, Math.min(LOGICAL_W * 20 / 16, LOGICAL_H * rect.width / rect.height));
+  canvasViewOffsetX = (canvasViewWidth - LOGICAL_W) / 2;
+}
+
+function setLogicalCanvasTransform(targetCtx, dpr) {
+  targetCtx.setTransform(dpr, 0, 0, dpr, canvasViewOffsetX * dpr, 0);
+}
+function drawExpandedTerrain(targetCtx, level, dpr) {
+  targetCtx.save();
+  try {
+    targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawTerrainZones(targetCtx, level, canvasViewWidth, LOGICAL_H, -canvasViewOffsetX);
+  } finally {
+    targetCtx.restore();
+  }
+}
 // Background image for splash (main menu) - legacy fallback
 const splashImg = new Image();
 splashImg.src = './img/gfg-splash.webp';
@@ -722,7 +745,7 @@ function redrawBottom() {
     // drawBackground is imported from render.js — but to avoid circular deps we handle inline
     // Use logical W/H with DPR transform already set in setupCanvases
     bgCtx.save();
-    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    setLogicalCanvasTransform(bgCtx, dpr);
     let isCut2 = false; try { isCut2 = cutsceneIsActive(); } catch { }
     // During cutscene, do not draw splash/parallax — cutsceneRender handles bgCanvas
     if (isCut2) {
@@ -754,11 +777,14 @@ function redrawBottom() {
     } else if (level && level.terrain && level.terrain.fairwayPath) {
       // New pipeline: zoned terrain with fixed palette per REQ-010/033
       try {
-        drawTerrainZones(bgCtx, level, LOGICAL_W, LOGICAL_H);
+        drawExpandedTerrain(bgCtx, level, dpr);
       } catch (e) {
         console.warn('drawTerrainZones failed', e);
+        bgCtx.save();
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         bgCtx.fillStyle = '#3a9d23';
-        bgCtx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        bgCtx.fillRect(0, 0, canvasViewWidth, LOGICAL_H);
+        bgCtx.restore();
       }
     } else {
       bgCtx.fillStyle = '#3a9d23';
@@ -977,9 +1003,10 @@ function ensureWindowForCurrentHole() {
 let lastBgHidden = null;
 function syncBgCanvasVisibility() {
   try {
-    if (!bgCanvas) return;
     let isCut = false;
     try { isCut = cutsceneIsActive(); } catch {}
+    try { document.getElementById('game-container')?.classList.toggle('cutscene-active', isCut); } catch {}
+    if (!bgCanvas) return;
     const hide = !mainMenuVisible && !isCut;
     if (hide === lastBgHidden) return;
     lastBgHidden = hide;
@@ -5929,19 +5956,20 @@ let hudTotalEl;
 
 function setupCanvas() {
   const dpr = effectiveDPR();
-  // Both canvases share same logical 16:9 and same backing store DPR
+  updateCanvasView();
+  // Keep the 1280x720 logical content centered in a wider viewport backing store.
   for (const c of [bgCanvas, canvas].filter(Boolean)) {
-    c.width = LOGICAL_W * dpr;
+    c.width = Math.round(canvasViewWidth * dpr);
     c.height = LOGICAL_H * dpr;
-    // Displayed size is owned by style.css (centered 16:9 contain box); do not
+    // Displayed size is owned by style.css; do not
     // force inline CSS sizing here.
     const cctx = c.getContext('2d');
-    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    setLogicalCanvasTransform(cctx, dpr);
     cctx.imageSmoothingEnabled = true;
   }
   if (ctx) ctx.imageSmoothingEnabled = true;
   if (bgCtx) bgCtx.imageSmoothingEnabled = true;
-  setCanvasSize(LOGICAL_W, LOGICAL_H);
+  setCanvasSize(LOGICAL_W, LOGICAL_H, canvasViewWidth, canvasViewOffsetX);
   // DPR change shifts the window key (courseId|count|dpr), so the rebuild
   // below resets the window automatically — at most 1 hole renders, no state
   // reset. Abort any stale next-hole prebuild first.
@@ -6576,10 +6604,9 @@ function syncPauseOverlay() {
 
 function getCanvasMousePos(e) {
   const rect = canvas.getBoundingClientRect();
-  // Use logical coordinates (1280×720 16:9)
-  const scaleX = LOGICAL_W / rect.width;
+  const scaleX = canvasViewWidth / rect.width;
   const scaleY = LOGICAL_H / rect.height;
-  const x = (e.clientX - rect.left) * scaleX;
+  const x = (e.clientX - rect.left) * scaleX - canvasViewOffsetX;
   const y = (e.clientY - rect.top) * scaleY;
   return { x, y };
 }
@@ -6795,9 +6822,9 @@ function dispatchResetKey() {
 }
 function getCanvasTouchPos(t) {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = LOGICAL_W / rect.width;
+  const scaleX = canvasViewWidth / rect.width;
   const scaleY = LOGICAL_H / rect.height;
-  return { x: (t.clientX - rect.left) * scaleX, y: (t.clientY - rect.top) * scaleY };
+  return { x: (t.clientX - rect.left) * scaleX - canvasViewOffsetX, y: (t.clientY - rect.top) * scaleY };
 }
 // Shared right-click path (mouse contextmenu + mobile double-tap must be identical).
 function handleRightClickAt(x, y) {
@@ -8480,12 +8507,12 @@ function render() {
   try { syncHoleBannerOverlay(); } catch { }
   if (bossModeActive) {
     try { syncBgCanvasVisibility(); } catch { }
-    try { renderBoss(ctx, LOGICAL_W, LOGICAL_H, effectiveDPR()); } catch (e) { recordFrameError("boss-render", e); }
+    try { renderBoss(ctx, LOGICAL_W, LOGICAL_H, effectiveDPR(), canvasViewOffsetX, canvasViewWidth); } catch (e) { recordFrameError("boss-render", e); }
     try { renderWind(); } catch { }
     return;
   }
   // 11-cutscenes: synchronized pan/zoom across both canvases, bg vs character split
-  try { if (cutsceneIsActive()) { try { syncBgCanvasVisibility(); } catch {} try { cutsceneRender(bgCtx, ctx, LOGICAL_W, LOGICAL_H); } catch (e) { console.warn('cutscene render failed', e); } try { renderWind(); } catch { } return; } } catch { }
+  try { if (cutsceneIsActive()) { try { syncBgCanvasVisibility(); } catch {} try { cutsceneRender(bgCtx, ctx, LOGICAL_W, LOGICAL_H, canvasViewOffsetX); } catch (e) { console.warn('cutscene render failed', e); } try { renderWind(); } catch { } return; } } catch { }
   try { syncBgCanvasVisibility(); } catch {}
   const dpr = effectiveDPR();
 
@@ -8493,8 +8520,10 @@ function render() {
   if (mainMenuVisible && !isInLevelPause) {
     // Entry mode: game canvas transparent so the splash/parallax shows through
     try {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
     } catch {}
     return;
   }
@@ -8523,10 +8552,15 @@ function render() {
     // Fallback (buffer miss): paint terrain directly then fall through to the
     // legacy per-level static path below. Still single-canvas — bg stays hidden.
     try {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawTerrainZones(ctx, level, LOGICAL_W, LOGICAL_H);
+      drawExpandedTerrain(ctx, level, dpr);
     } catch {
-      try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#3a9d23'; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H); } catch {}
+      try {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#3a9d23';
+        ctx.fillRect(0, 0, canvasViewWidth, LOGICAL_H);
+        ctx.restore();
+      } catch {}
     }
   }
   drawModifiers(ctx, modifiers);
@@ -8577,14 +8611,14 @@ function render() {
     }
     if (!drawHoleOverlay(ctx)) {
       try {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        setLogicalCanvasTransform(ctx, dpr);
         drawObstacles(ctx, level.obstacles);
         drawHole(ctx, level.hole);
       } catch {}
     }
   } catch {
     try {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      setLogicalCanvasTransform(ctx, dpr);
       drawObstacles(ctx, level.obstacles);
       drawHole(ctx, level.hole);
     } catch { }
@@ -8604,7 +8638,7 @@ function render() {
   }
   // Dynamic treasure above the overlay (collect-state flips mid-run).
   try {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    setLogicalCanvasTransform(ctx, dpr);
     for (const tr of getLevelTreasures(level)) {
       if (tr && !tr.isCollected) { try { drawTreasure(ctx, tr); } catch {} }
     }
@@ -8684,7 +8718,7 @@ function render() {
   // wind layer every frame and caused severe mobile jank while free shot armed).
   try {
     if (isFreeShotActive || freeShotFlightActive) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      setLogicalCanvasTransform(ctx, dpr);
       drawFreeShotEdgeGlow(ctx, LOGICAL_W, LOGICAL_H);
     }
   } catch {}
