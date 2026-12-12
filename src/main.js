@@ -49,7 +49,7 @@ import {
   getHoleOverlaySig,
   invalidateHoleOverlay,
 } from "./render.js";
-import { initBoss, updateBoss, renderBoss, bossHandleLaunch, bossHandleResetKey, bossEndPlayerPhase, bossCheatTryGrab, bossShutdown } from "./boss.js";
+import { initBoss, updateBoss, renderBoss, isBossEndCreditsActive, bossHandleLaunch, bossHandleResetKey, bossEndPlayerPhase, bossCheatTryGrab, bossShutdown } from "./boss.js";
 // Wind overlay (Three.js) loads lazily so the 1.3MB vendor bundle stays off
 // the boot path. These facades keep every call site unchanged: no-ops until
 // the module arrives, then delegate. Init + field sync re-run on arrival.
@@ -1118,6 +1118,7 @@ let tutorialHole3RewardBanterShown = false;
 
 // Dimension-Y boss prototype (docs/14). Isolated from campaign progress.
 let bossModeActive = false;
+let bossEndCreditsActive = false;
 let bossLaunchParams = null;
 
 // Modifier system per REQ-015 + REQ-020 (supply-limited) + transparent/collapsible per REQ-012/015/020
@@ -4436,6 +4437,7 @@ function playDimensionYIntroBanter() {
 
 function startBossMode(params) {
   bossModeActive = true;
+  bossEndCreditsActive = false;
   bossLaunchParams = params || {};
 
   // Skip boot gate and loading cover: ?boss=1 is a direct debug jump.
@@ -4588,6 +4590,7 @@ function showBossVictory(info) {
 function bossReturnToMainMenu() {
   if (!bossModeActive && !bossLaunchParams) return;
   bossModeActive = false;
+  bossEndCreditsActive = false;
   bossLaunchParams = null;
   try { bossShutdown(); } catch { }
   // Boss mode caps the wind overlay DPR for performance; restore full quality
@@ -6206,7 +6209,7 @@ function updateHotbarUI() {
   // but hidden while the starting overlay is shown.
   let isCut = false; try { isCut = cutsceneIsActive(); } catch { }
   let isBanter = false; try { isBanter = banterIsActive(); } catch { }
-  const isOverlayHidden = pauseMenuVisible || mainMenuVisible || startingItemsVisible || coinSummaryVisible || courseClearedVisible || holeBannerVisible || attemptsBannerVisible || freeShotBannerVisible || gameState === "WIN" || gameState === "GAME_OVER" || isCut || isBanter;
+  const isOverlayHidden = pauseMenuVisible || mainMenuVisible || startingItemsVisible || coinSummaryVisible || courseClearedVisible || holeBannerVisible || attemptsBannerVisible || freeShotBannerVisible || bossEndCreditsActive || gameState === "WIN" || gameState === "GAME_OVER" || isCut || isBanter;
   const hideHotbar = isOverlayHidden;
   const hideBag = isOverlayHidden;
   if (bottomBarEl) bottomBarEl.classList.toggle("hidden", isOverlayHidden);
@@ -8507,6 +8510,11 @@ function render() {
   try { syncHoleBannerOverlay(); } catch { }
   if (bossModeActive) {
     try { syncBgCanvasVisibility(); } catch { }
+    const endCreditsActive = isBossEndCreditsActive();
+    if (endCreditsActive !== bossEndCreditsActive) {
+      bossEndCreditsActive = endCreditsActive;
+      try { updateHotbarUI(); } catch { }
+    }
     try { renderBoss(ctx, LOGICAL_W, LOGICAL_H, effectiveDPR(), canvasViewOffsetX, canvasViewWidth); } catch (e) { recordFrameError("boss-render", e); }
     try { renderWind(); } catch { }
     return;

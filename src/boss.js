@@ -1897,6 +1897,11 @@ export function getBossState() {
   };
 }
 
+export function isBossEndCreditsActive() {
+  const stage = state && state.death && state.death.stage;
+  return stage === "credits" || stage === "portalFade" || stage === "black" || stage === "done";
+}
+
 function exposeDebug() {
   if (typeof window === "undefined") return;
   window.__boss = {
@@ -2187,6 +2192,11 @@ function drawBossArena(ctx, height, dpr, viewWidth, viewOffsetX) {
   ctx.save();
   try {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (isBossEndCreditsActive()) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, viewWidth, height);
+      return;
+    }
     ctx.drawImage(ensureArenaCache(viewWidth, height, dpr, viewOffsetX), 0, 0, viewWidth, height);
   } catch {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

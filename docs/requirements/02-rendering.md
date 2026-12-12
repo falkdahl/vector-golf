@@ -18,7 +18,7 @@
 
 All three canvases share a centered 16:9-to-20:9 frame and matching backing-store aspect ratio. During gameplay the level remains centered; terrain and wind render across the full wider view, while logical bounds and input/gameplay behavior remain unchanged. Space outside the generated terrain zones is filled with OB. During cutscenes, both 2D layers clear their full backing stores and clip all scene drawing to the centered 16:9 playfield; the surrounding bars are black, and wind is clipped to the same 16:9 area.
 
-Boss fights also fill the expanded view: the arena backdrop and starfield cover the full width, with the arena platform and purple out-of-bounds mist centered over the unchanged logical playfield. Combat objects, arena geometry, and physics bounds remain unchanged.
+Boss fights also fill the expanded view: the arena backdrop and starfield cover the full width, with the arena platform and purple out-of-bounds mist centered over the unchanged logical playfield. Combat objects, arena geometry, and physics bounds remain unchanged. End credits and their portal fade use solid black across the full view, with the golf bag hidden until returning to the menu.
 
 API: `render(bgCtx, fgCtx, W, H)`, `drawBackground(bgCtx,W,H,mode)` with `mode ∈ {'terrain','splash'}` (menu/cutscene only — gameplay never calls it per frame), `prepareCourseStaticWindow(key,dpr)` / `ensureCourseStaticImage(i,level,dpr)` / `evictCourseHolesExcept(keep)` / `getCourseStaticImage(i)` / `drawCourseStaticImage(ctx,i)` (gameplay static blit; see `01-foundation.md` §3).
 
