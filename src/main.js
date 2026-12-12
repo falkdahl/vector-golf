@@ -333,9 +333,148 @@ function renderSaveSlotChoices() {
   }
 }
 function launchSaveSlot(slot) {
-  const url = new URL(window.location.href);
-  url.searchParams.set("saveSlotStart", String(slot));
-  window.location.replace(url.href);
+  setActiveSaveSlot(slot);
+  saveSlotPickerVisible = false;
+  loadActiveSaveSlotData();
+  if (!restoreActiveSaveSlotRun()) initializeNewSaveSlotMenu();
+  syncWindFieldToShader();
+  resizeWindOverlay();
+  syncMobileUI();
+}
+function loadActiveSaveSlotData() {
+  try { loadCourses(); } catch (e) { console.warn('loadCourses failed', e); }
+  try { ensureDailyCourse(); } catch (e) { console.warn('daily course load failed', e); }
+  let legacyMissingShopStock = false;
+  try {
+    const raw0 = localStorage.getItem(getSaveSlotStorageKey(PROGRESSION_KEY));
+    if (raw0) {
+      try {
+        const d0 = JSON.parse(raw0);
+        legacyMissingShopStock = !d0 || d0.version !== 1 || !d0.shopStock || typeof d0.shopStock !== 'object';
+      } catch { legacyMissingShopStock = true; }
+    }
+  } catch { }
+  try { loadProgression(); } catch (e) { console.warn('loadProgression failed', e); }
+  if (legacyMissingShopStock) {
+    for (const hc of [3, 6, 9]) {
+      try {
+        const cc = courses.find(x => x.holeCount === hc);
+        if (cc && cc.bestTotal !== null && cc.bestTotal !== undefined) grantShopMilestoneStock(hc, false);
+      } catch { }
+    }
+  }
+  try { syncProgressionDisplay(); } catch { }
+  try { syncLoadoutOverlay(); } catch { }
+  try { syncCoinSummaryOverlay(); } catch { }
+  try { loadoutUnlockedAtRunStart = getUnlockedLoadoutSlots(); } catch { loadoutUnlockedAtRunStart = 1; }
+  if (!activeCourse && courses.length) setActiveCourse(courses[0]);
+  try {
+    const legacy = getHighScore();
+    if (legacy != null && courses.length && courses[0].bestTotal == null) {
+      courses[0].bestTotal = legacy;
+      saveCourses();
+    }
+  } catch { }
+}
+function restoreActiveSaveSlotRun() {
+  if (!hasRestorableSave()) return false;
+  try {
+    const secretHole = getSecretHoleFromURL();
+    if (secretHole && secretHole >= 1 && secretHole <= LEVELS.length) {
+      clearProgress();
+      return false;
+    }
+    const data = loadProgress();
+    if (!data) return false;
+    level = LEVELS[currentHoleIndex];
+    windStrength = level.field.strength ?? WIND_STRENGTH;
+    createField(level.field.cols, level.field.rows, windStrength, level.field.seed, LOGICAL_W, LOGICAL_H, level.field);
+    syncModifiersToField();
+    try { resetWindStreaks(); } catch { }
+    createBall(level.tee);
+    try { ensureWindowForCurrentHole(); } catch { }
+    if (data.gameState === 'GAME_OVER') {
+      gameState = 'GAME_OVER';
+      mainMenuVisible = false;
+      courseMenuVisible = false;
+      helpVisible = false;
+      pauseMenuVisible = false; rewardMenuVisible = false;
+      if (winOverlay) winOverlay.classList.add("hidden");
+      if (gameoverOverlay) {
+        gameoverOverlay.classList.remove("hidden");
+        if (gameoverTitle) gameoverTitle.textContent = "Game Over";
+      }
+    } else {
+      gameState = "AIMING";
+      if (data.gameState === 'WIN' && currentHoleIndex === LEVELS.length - 1) {
+        gameState = "WIN";
+        if (winOverlay) winOverlay.classList.remove("hidden");
+      } else if (winOverlay) {
+        winOverlay.classList.add("hidden");
+      }
+      if (gameoverOverlay) gameoverOverlay.classList.add("hidden");
+      if (data.rewardMenuVisible && (rewardOffered.length >= 1 && rewardOffered.length <= 3)) {
+        rewardMenuVisible = true;
+        try { syncRewardOverlay(); } catch { }
+      } else if (rewardPending) {
+        maybeShowRewardMenu();
+      }
+    }
+    resetHotbarCollapsed();
+    mainMenuVisible = false;
+    courseMenuVisible = false;
+    helpVisible = false;
+    pauseMenuVisible = false;
+    updateAttemptsUI(); updateHotbarUI(); updateForceBar();
+    syncMainMenu(); syncPauseOverlay();
+    redrawBottom();
+    try { maybeHideLoadingAfterSplash(); setTimeout(hideLoadingScreen, 400); } catch { }
+    bootGateVisible = false;
+    const gate = document.getElementById("continue-overlay");
+    if (gate) gate.classList.add("hidden");
+    return true;
+  } catch (e) {
+    console.warn("save slot resume failed", e);
+    mainMenuVisible = true;
+    return false;
+  }
+}
+function initializeNewSaveSlotMenu() {
+  const secretHole = getSecretHoleFromURL();
+  if (secretHole && secretHole >= 1 && secretHole <= LEVELS.length) {
+    try { clearProgress(); } catch { }
+    currentHoleIndex = secretHole - 1;
+  } else {
+    currentHoleIndex = 0;
+  }
+  if (LEVELS.length) {
+    level = LEVELS[currentHoleIndex] || LEVELS[0];
+    windStrength = level.field.strength ?? WIND_STRENGTH;
+    createField(level.field.cols, level.field.rows, windStrength, level.field.seed, LOGICAL_W, LOGICAL_H, level.field);
+    modifiers = [];
+    syncModifiersToField();
+    try { resetWindStreaks(); } catch { }
+    createBall(level.tee);
+    setAimAngle(Math.atan2(level.hole.y - level.tee.y, level.hole.x - level.tee.x));
+  }
+  gameState = "AIMING";
+  mainMenuVisible = true;
+  courseMenuVisible = false;
+  helpVisible = false;
+  pauseMenuVisible = false;
+  rewardMenuVisible = false;
+  if (winOverlay) winOverlay.classList.add("hidden");
+  if (gameoverOverlay) gameoverOverlay.classList.add("hidden");
+  holeAttempts = 0; totalAttempts = 0; attempts = 0;
+  setBagFromTypeList(['liquifier']);
+  maxAttempts = 10; areaUpgradeCount = 0; fieldExtenderCount = 0; powerCellCount = 0;
+  passiveEnabled = { fieldExtender: true, powerCell: true };
+  try { setFieldPowerCellCount(0); } catch { }
+  rewardChosenCounts = { magnifier: 0, liquifier: 0, deflector: 0, rotator: 0, freeShot: 0, areaUp: 0, fieldExtender: 0, powerCell: 0 };
+  rewardPending = false; rewardOffered = []; rewardRerolled = false;
+  resetHotbarCollapsed();
+  updateAttemptsUI(); updateHotbarUI(); updateForceBar();
+  syncMainMenu(); syncPauseOverlay();
 }
 function showDeleteSaveConfirmation(slot) {
   pendingDeleteSaveSlot = slot;
@@ -6506,6 +6645,12 @@ let fpsAccumTime = 0;
 let fpsAccumFrames = 0;
 // Last time the landscape lock was re-asserted by the frame-loop watchdog.
 let lastMobileLockAssert = 0;
+let mobileLandscapeLockPromise = null;
+let mobileLandscapeLockScheduled = false;
+let mobileLandscapeLockHeld = false;
+let lastMobileOrientationIsPortrait = null;
+let lastMobileOrientationLockAttempt = 0;
+let lastMobileOrientationLockFailure = '';
 // Shared with cutscene.js (no import to avoid a cycle): the current cap value.
 try { window.__mobileDPRCapValue = mobileDPRCap; } catch { }
 function effectiveDPR() {
@@ -6518,32 +6663,73 @@ function isFullscreenActive() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement);
   } catch { return false; }
 }
-// 12-mobile landscape-only: request the orientation lock. Must be called AFTER
-// fullscreen engages — screen.orientation.lock() issued in the same task as
-// requestFullscreen() rejects (no fullscreen element yet), which previously
-// left the game unlocked so phones could sit in portrait (e.g. after skipping
-// the first cutscene). Mobile-only: desktop browsers reject outside
-// fullscreen, so never attempt there. Best-effort (no-op on iOS where the
-// API is missing); the portrait rotate guard below is the hard guarantee.
+// 12-mobile landscape-only: request the orientation lock after fullscreen.
+// Coalesce callers because Firefox can reject concurrent lock() requests.
 function lockLandscapeOrientation() {
   try {
-    if (!isMobileMode()) return;
-    if (screen.orientation && screen.orientation.lock) {
-      const r = screen.orientation.lock('landscape');
-      if (r && r.catch) r.catch(() => { });
+    if (!isMobileMode() || isIOS() || isStandalonePWA() || !isFullscreenActive()) return;
+    if (mobileLandscapeLockPromise || mobileLandscapeLockScheduled || mobileLandscapeLockHeld) return;
+    mobileLandscapeLockScheduled = true;
+    const requestLock = () => {
+      mobileLandscapeLockScheduled = false;
+      try {
+        if (!isMobileMode() || isIOS() || isStandalonePWA() || !isFullscreenActive()) return;
+        if (mobileLandscapeLockPromise || mobileLandscapeLockHeld) return;
+        if (Date.now() - lastMobileOrientationLockAttempt < 1000) return;
+        lastMobileOrientationLockAttempt = Date.now();
+        if (!screen.orientation || !screen.orientation.lock) return;
+        const request = screen.orientation.lock('landscape');
+        if (request && typeof request.then === 'function') {
+          mobileLandscapeLockPromise = Promise.resolve(request)
+            .then(() => {
+              mobileLandscapeLockHeld = isFullscreenActive();
+              lastMobileOrientationLockFailure = '';
+            }, (e) => {
+              mobileLandscapeLockHeld = false;
+              const failure = `${e && e.name ? e.name : 'Error'}: ${e && e.message ? e.message : String(e)}`;
+              if (failure !== lastMobileOrientationLockFailure) {
+                lastMobileOrientationLockFailure = failure;
+                console.warn('[mobile] landscape orientation lock failed', e);
+              }
+            })
+            .finally(() => { mobileLandscapeLockPromise = null; });
+        } else {
+          mobileLandscapeLockHeld = true;
+        }
+      } catch (e) {
+        mobileLandscapeLockHeld = false;
+        const failure = `${e && e.name ? e.name : 'Error'}: ${e && e.message ? e.message : String(e)}`;
+        if (failure !== lastMobileOrientationLockFailure) {
+          lastMobileOrientationLockFailure = failure;
+          console.warn('[mobile] landscape orientation lock failed', e);
+        }
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(requestLock);
+    else setTimeout(requestLock, 0);
+  } catch (e) {
+    mobileLandscapeLockScheduled = false;
+    mobileLandscapeLockHeld = false;
+    const failure = `${e && e.name ? e.name : 'Error'}: ${e && e.message ? e.message : String(e)}`;
+    if (failure !== lastMobileOrientationLockFailure) {
+      lastMobileOrientationLockFailure = failure;
+      console.warn('[mobile] landscape orientation lock failed', e);
     }
-  } catch { }
+  }
 }
-// Re-assert the landscape lock while the app is running fullscreen on a phone.
-// Safe/idempotent to call at any time (the lock call resolves to a no-op while
-// it already holds). Skipped on iOS (no lock API; the rotate guard covers it)
-// and standalone PWA (the manifest orientation covers it).
+// Re-assert only after the viewport reports portrait; a successful lock is
+// otherwise kept so transition hooks cannot start competing lock requests.
 function ensureMobileLandscape() {
   try {
-    if (!isMobileMode()) return;
-    if (isIOS()) return;
-    if (isStandalonePWA()) return;
-    if (!isFullscreenActive()) return;
+    if (!isMobileMode() || isIOS() || isStandalonePWA() || !isFullscreenActive()) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (isPortrait !== lastMobileOrientationIsPortrait) {
+      lastMobileOrientationIsPortrait = isPortrait;
+      if (isPortrait) {
+        mobileLandscapeLockHeld = false;
+        lastMobileOrientationLockAttempt = 0;
+      }
+    }
     lockLandscapeOrientation();
   } catch { }
 }
@@ -6556,7 +6742,7 @@ function requestMobileFullscreen() {
     // screen.orientation.lock() on some Android builds without firing a
     // fullscreenchange, so the phone was free to rotate back to portrait
     // across transitions (main menu → cutscene → level). Never re-request.
-    if (isFullscreenActive()) { lockLandscapeOrientation(); return; }
+    if (isFullscreenActive()) { ensureMobileLandscape(); return; }
     const el = document.getElementById('game-container') || document.documentElement;
     let p = null;
     if (el.requestFullscreen) p = el.requestFullscreen();
@@ -6564,7 +6750,7 @@ function requestMobileFullscreen() {
     else if (document.documentElement.requestFullscreen) p = document.documentElement.requestFullscreen();
     // Chain the lock onto fullscreen engagement; fall back to a direct
     // attempt when the request API returns no promise.
-    if (p && p.then) p.then(lockLandscapeOrientation, () => { });
+    if (p && p.then) p.then(ensureMobileLandscape, () => { });
     else lockLandscapeOrientation();
   } catch { lockLandscapeOrientation(); }
 }
@@ -6587,9 +6773,9 @@ function syncRotateOverlay() {
       el.classList.toggle('hidden', !show);
       el.setAttribute('aria-hidden', show ? 'false' : 'true');
     }
-    // The moment the viewport goes portrait while fullscreen, try to snap the
-    // device back to landscape (idempotent; no-op when the lock already holds).
-    if (show) { try { ensureMobileLandscape(); } catch { } }
+    // Track orientation changes on resize and re-assert only if the lock was
+    // lost; repeated overlay syncs must not issue competing lock requests.
+    try { ensureMobileLandscape(); } catch { }
   } catch { }
 }
 function dispatchEscapeKey() {
@@ -6849,11 +7035,14 @@ function initMobileControls() {
       const gate = document.getElementById('continue-overlay');
       if (gate) gate.addEventListener('click', () => { try { requestMobileFullscreen(); } catch { } }, { passive: true });
       const onFsChange = () => {
-        try {
-          // Entering fullscreen drops no state, but the orientation lock is
-          // tied to the fullscreen session — re-assert landscape on change.
-          if (isFullscreenActive()) lockLandscapeOrientation();
-        } catch { }
+        if (isFullscreenActive()) {
+          try { ensureMobileLandscape(); } catch { }
+        } else {
+          mobileLandscapeLockHeld = false;
+          mobileLandscapeLockScheduled = false;
+          lastMobileOrientationIsPortrait = null;
+          lastMobileOrientationLockAttempt = 0;
+        }
         try { setupCanvas(); } catch { } try { resizeWindOverlay(); } catch { } try { syncMobileUI(); } catch { } try { syncRotateOverlay(); } catch { }
       };
       document.addEventListener('fullscreenchange', onFsChange);
@@ -6861,7 +7050,7 @@ function initMobileControls() {
       // Device rotated (or desktop test window resized): re-assert the lock
       // and re-evaluate the portrait guard.
       const onOrientationChange = () => {
-        try { if (isFullscreenActive()) lockLandscapeOrientation(); } catch { }
+        try { ensureMobileLandscape(); } catch { }
         try { syncMobileUI(); } catch { } try { syncRotateOverlay(); } catch { }
       };
       try {
@@ -8529,7 +8718,9 @@ function loop(now) {
   // portrait while fullscreen, re-assert the lock (idempotent) so a run can
   // never stay flipped. Only fires on the actual failure (portrait), throttled.
   try {
-    if (window.innerHeight > window.innerWidth && now - lastMobileLockAssert > 500) {
+    if (window.innerHeight > window.innerWidth &&
+        !mobileLandscapeLockHeld && !mobileLandscapeLockPromise && !mobileLandscapeLockScheduled &&
+        now - lastMobileLockAssert > 500) {
       lastMobileLockAssert = now;
       ensureMobileLandscape();
     }
